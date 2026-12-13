@@ -1,0 +1,13 @@
+[
+ "Seattle has dozens of great food trucks, and every one posts its location somewhere different. A website. Instagram. A calendar. A photo of a chalkboard. Finding lunch means checking five places.",
+ "So we built one map. Every truck, every stop, all in one place.",
+ "Here's how it works. Paste any truck's website. Tavily reads the whole site, the menu page, even the images, no matter what it was built with. Claude turns that into cuisine, dietary tags and menu items. Moments later, the truck is on the map.",
+ "Schedules are the hard part. Tavily finds the calendars, event pages and even photographed schedules on each site, and Claude reads them. Then Tavily searches the wider web for reviews, socials and photos, so every truck gets a full profile.",
+ "Without Tavily, this would be forty-nine custom scrapers. With Tavily, it's one API call.",
+ "Hungry right now? Filter by open now, cuisine, vegan or gluten-free, and see exactly who's serving.",
+ "Tap a truck for hours, photos, menu highlights and ratings, plus exactly where we found every detail.",
+ "Follow your favorites, set home and work, pick a radius, and see which trucks are close to you today.",
+ "Truck owners get a dashboard too: how many people follow them, and which neighborhoods they're in. Never exact addresses.",
+ "And you don't even need to open the app. Just ask Claude where to eat, and it answers with live truck data. Soon, it'll ping you when a favorite pulls up nearby.",
+ "Seattle Food Truck Finder. Powered by Tavily."
+]
