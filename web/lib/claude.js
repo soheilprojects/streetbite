@@ -132,6 +132,23 @@ export async function labelPhotos(name, urls) {
   return (await parse(content, PhotoLabels, 2000)).photos;
 }
 
+const MenuRead = z.object({
+  menu: z.array(MenuItem).describe("Only items actually listed, with prices as written"),
+  priceRange: factFields.priceRange,
+});
+
+/** Menu items and price range from a truck's menu pages. */
+export async function extractMenu({ name, text, imageUrls = [] }) {
+  const prompt = `Below is text from the menu pages of ${name}, a Seattle-area food truck or its restaurant.
+List the menu items with prices exactly as written. Leave fields empty when the page doesn't say.
+Image URLs on these pages (use one for an item's image only if its file name or alt text clearly names that item):
+${imageUrls.slice(0, 40).join("\n") || "(none)"}
+
+PAGE TEXT:
+${text}`;
+  return parse([{ type: "text", text: prompt }], MenuRead, 12000);
+}
+
 const RatingPick = z.object({
   found: z.boolean().describe("True only if a result states a star rating and review count for this exact food truck"),
   rating: z.number().describe("Stars out of 5, e.g. 4.5"),

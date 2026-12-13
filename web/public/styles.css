@@ -71,7 +71,11 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; }
 .leaflet-bar { border: 1px solid var(--line) !important; box-shadow: none !important; border-radius: 12px !important; overflow: hidden; }
 .leaflet-bar a { width: 36px !important; height: 36px !important; line-height: 36px !important; color: var(--ink) !important; border-color: var(--line) !important; }
 .pin { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; cursor: pointer; }
-.pin b { background: var(--paper); border: 1.5px solid var(--ink); border-radius: 10px; padding: 4px 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; white-space: nowrap; line-height: 1.2; }
+.pin b { background: var(--paper); border: 1.5px solid var(--ink); border-radius: 10px; padding: 4px 8px; font-size: 12px; font-weight: 700; white-space: nowrap; line-height: 1.2; text-align: center; }
+.pin b small { display: block; font-size: 10px; font-weight: 500; opacity: .75; }
+.pin b small:empty { display: none; }
+.pin-ico { width: 26px; height: 26px; padding: 3px; margin-bottom: -4px; border-radius: 50%; background: var(--paper); border: 1.5px solid currentColor; position: relative; z-index: 1; }
+.pin.day b { font-size: 11px; letter-spacing: .04em; }
 .pin i { width: 8px; height: 8px; background: var(--paper); border-right: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); transform: rotate(45deg); margin-top: -5px; }
 .pin.open b { background: var(--tomato); border-color: var(--tomato); color: #fff; }
 .pin.open i { background: var(--tomato); border-color: var(--tomato); }
@@ -194,10 +198,12 @@ body:not([data-view="explore"]) .grab { visibility: hidden; height: 12px; paddin
 .d-top button { pointer-events: auto; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper); display: grid; place-items: center; }
 .d-top button .i { width: 18px; height: 18px; }
 .d-top .save[aria-pressed="true"] { background: var(--blush); }
-.gallery { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 0 16px; margin-top: -64px; scrollbar-width: none; }
+.gallery { --cell: 112px; display: grid; grid-auto-flow: column dense; grid-template-rows: repeat(2, var(--cell)); grid-auto-columns: var(--cell); gap: 6px; overflow-x: auto; scroll-snap-type: x proximity; padding: 0 16px; margin-top: -64px; scrollbar-width: none; }
 .gallery::-webkit-scrollbar { display: none; }
-.gallery img { scroll-snap-align: center; width: 86%; flex-shrink: 0; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 20px; background: var(--field); }
-.gallery img:only-child { width: 100%; }
+.gallery img { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; background: var(--field); scroll-snap-align: start; }
+.gallery img:nth-child(3n + 1) { grid-row: span 2; grid-column: span 2; border-radius: 16px; }
+.gallery.few { grid-auto-columns: 1fr; }
+.gallery img:only-child { grid-column: span 3; }
 .d-hero-icon { margin: -64px 16px 0; height: 180px; border-radius: 20px; background: var(--field); display: grid; place-items: center; }
 .d-hero-icon img { width: 112px; height: 112px; }
 .d-body { padding: 20px 16px 0; display: flex; flex-direction: column; gap: 22px; }
@@ -236,6 +242,10 @@ body:not([data-view="explore"]) .grab { visibility: hidden; height: 12px; paddin
 .more-menu summary::-webkit-details-marker { display: none; }
 .more-menu[open] summary { display: none; }
 .stops { display: flex; flex-direction: column; }
+.usual { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 14px; background: var(--field); }
+.usual b { font-size: 15px; }
+.usual .addr { font-size: 13px; color: var(--ink-2); }
+.special-head { margin: 14px 0 2px; }
 .stop { display: grid; grid-template-columns: 88px 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .stop:last-child { border-bottom: 0; }
 .stop .when { color: var(--ink); }
@@ -251,11 +261,12 @@ body:not([data-view="explore"]) .grab { visibility: hidden; height: 12px; paddin
 .menu-item .price { font-weight: 500; white-space: nowrap; }
 .about { margin: 0; font-size: 14px; color: var(--ink-2); }
 .links { display: flex; flex-wrap: wrap; gap: 8px; }
-.sources summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--ink-2); list-style: none; display: flex; align-items: center; gap: 6px; }
+.sources { opacity: .7; }
+.sources summary { cursor: pointer; font-size: 11px; font-weight: 400; font-style: italic; color: var(--muted); list-style: none; display: flex; align-items: center; gap: 6px; }
 .sources summary::-webkit-details-marker { display: none; }
 .sources summary .i { width: 16px; height: 16px; transition: transform .15s; }
 .sources[open] summary .i { transform: rotate(180deg); }
-.sources .src-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.sources .src-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--muted); }
 .sources .src-row:last-child { border-bottom: 0; }
 
 /* ---------- desktop ---------- */
@@ -296,3 +307,24 @@ body:not([data-view="explore"]) .grab { visibility: hidden; height: 12px; paddin
 ::selection { background: var(--blush); color: var(--ink); }
 input { caret-color: var(--tomato); }
 .src a, .sources a { display: inline-block; padding: 12px 4px; margin: -12px -4px; } /* 44px-ish tap target, same layout */
+
+/* small thumbnails on plain list rows */
+.row:not(.rich) .ph { width: 52px; height: 52px; border-radius: 14px; }
+/* full-color social icons */
+.social-links { display: flex; gap: 10px; }
+.social { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); display: grid; place-items: center; background: var(--paper); }
+.social img { width: 24px; height: 24px; }
+.social:hover { border-color: var(--ink); }
+/* "i" tooltip */
+.tip { position: relative; width: 18px; height: 18px; margin-left: 6px; border-radius: 50%; border: 1px solid var(--faint); background: none; color: var(--muted); font: italic 700 11px/1 Georgia, serif; vertical-align: 2px; cursor: help; }
+.tip::after { content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); width: max-content; max-width: 240px; padding: 8px 10px; border-radius: 10px; background: var(--ink); color: #fff; font: 400 12px/1.4 inherit; font-family: inherit; font-style: normal; text-align: left; opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 5; }
+.tip:hover::after, .tip:focus-visible::after { opacity: 1; }
+/* near me control on the map */
+.near { display: flex; gap: 6px; align-items: center; }
+.near button, .near select { height: 36px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; padding: 0 10px; }
+.near button { display: inline-flex; align-items: center; gap: 6px; }
+.near button .i { width: 16px; height: 16px; }
+.near button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.pin.open .pin-ico { border-color: var(--tomato); }
+.pin.later .pin-ico { border-color: var(--faint); }
+.info .links .btn { white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 36px; padding-top: 6px; padding-bottom: 6px; }

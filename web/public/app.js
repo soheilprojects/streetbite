@@ -21,6 +21,7 @@ const state = {
   sel: null,
   view: "explore",
   here: null,
+  radius: 0, // miles; 0 = any distance
   follows: store.get("follows", {}),
   profile: store.get("profile", {}),
 };
@@ -75,6 +76,8 @@ function dayLabel(ms) {
   if (sameDay(d, tmr)) return "Tomorrow";
   return ms - Date.now() > 6 * 864e5 ? fmtDay(ms) : DAYS[d.getDay()]; // a bare "Fri" a month out reads as this Friday
 }
+// "Sat Dec 19" past tomorrow, so a date never reads as this week.
+const dateLabel = (ms) => { const l = dayLabel(ms); return l === "Today" || l === "Tomorrow" ? l : `${DAYS[new Date(ms).getDay()]} ${fmtDay(ms)}`; };
 function ago(iso) {
   const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
   if (!Number.isFinite(m)) return "";
@@ -152,6 +155,7 @@ function fits(t) {
     if (!hay.includes(q)) return false;
   }
   if (!inCat(t, CATS.find((c) => c[0] === state.cat))) return false;
+  if (state.radius && !(t.dist != null && t.dist <= state.radius)) return false;
   if (state.when === "now") return t.open;
   if (state.when === "today") return t.today;
   if (state.when === "week") return t.week;
@@ -168,6 +172,15 @@ function renderFilters() {
 
 // ---------- map ----------
 const map = L.map("map", { zoomControl: false, attributionControl: true, maxZoom: 16 }).setView(SEATTLE, 12);
+const near = L.control({ position: "topright" });
+near.onAdd = () => {
+  const d = L.DomUtil.create("div", "near");
+  d.innerHTML = `<button type="button" id="near-btn" aria-pressed="false">${icon("nav")}Near me</button>
+    <select id="radius" aria-label="Show trucks within"><option value="0">Any distance</option>${[1, 3, 5, 10].map((n) => `<option value="${n}">Within ${n} mi</option>`).join("")}</select>`;
+  L.DomEvent.disableClickPropagation(d);
+  return d;
+};
+near.addTo(map);
 L.control.zoom({ position: "topright" }).addTo(map);
 map.attributionControl.setPosition(desktop.matches ? "bottomright" : "topleft"); // the phone sheet covers the bottom
 // Esri's light gray canvas: free with attribution, no key, quiet enough for tag pins.
@@ -178,14 +191,15 @@ function tiles(m, short = false) {
 }
 tiles(map);
 const pinLayer = L.layerGroup().addTo(map);
-let meMarker = null, didFit = false, pins = [], pinPts = [];
+let meMarker = null, radiusRing = null, didFit = false, pins = [], pinPts = [];
 
-function pinText(t) {
-  const c = t.cuisines?.[0] || t.cat[1] || "Truck";
-  const word = c.length <= 11 ? c : c.split(/[\s/&-]/)[0].slice(0, 11);
-  const tail = t.open ? (t.dist != null ? fmtMi(t.dist) : "Now") : t.laterToday ? t12(t.next.t0) : t.next ? dayLabel(t.next.t0) : "";
-  return `${word} ${tail}`.trim().toUpperCase();
+// Pin: the food icon on top, the truck's name, and a second line that says what the time means.
+function pinWhen(t) {
+  if (t.open) return `Today · open till ${t12(t.cur.t1)}`;
+  if (t.laterToday) return `Today · opens ${t12(t.next.t0)}`;
+  return t.next ? `${dateLabel(t.next.t0)} · ${t12(t.next.t0)}` : "";
 }
+const pinHtml = (t, cls) => `<div class="pin ${cls}"><img class="pin-ico" src="${catIcon(t.cat[2])}" alt=""><b>${esc(t.name)}<small>${esc(pinWhen(t))}</small></b><i></i></div>`;
 function drawMap(list) {
   pinLayer.clearLayers();
   pins = [];
@@ -193,14 +207,16 @@ function drawMap(list) {
     if (!t.loc) continue;
     const sel = t.id === state.sel;
     const cls = (sel ? "sel" : t.open ? "open" : t.laterToday ? "" : "later") + (state.sel && !sel ? " dim" : "");
-    const icon = L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: `<div class="pin ${cls}"><b>${esc(pinText(t))}</b><i></i></div>` });
+    const icon = L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: pinHtml(t, cls) });
     const m = L.marker([t.loc.lat, t.loc.lon], { icon, zIndexOffset: sel ? 1000 : t.open ? 500 : t.laterToday ? 200 : 0, title: `${t.name}, ${t.status}`, keyboard: true })
       .on("click", () => openTruck(t.id)).addTo(pinLayer);
-    pins.push({ m, sel, w: pinText(t).length * 7.4 + 20 });
+    pins.push({ m, sel, w: Math.max(t.name.length * 7, pinWhen(t).length * 6) + 22 });
   }
   const b = base();
   if (meMarker) meMarker.remove();
-  if (b && state.here) meMarker = L.marker([b.lat, b.lon], { icon: L.divIcon({ className: "", iconSize: [0, 0], html: '<div class="me"></div>' }), interactive: false }).addTo(map);
+  if (b && state.here) meMarker = L.marker([b.lat, b.lon], { icon: L.divIcon({ className: "", iconSize: [0, 0], html: '<div class="me"></div>' }), interactive: false, title: "You are here" }).addTo(map);
+  if (radiusRing) radiusRing.remove();
+  radiusRing = state.radius && b ? L.circle([b.lat, b.lon], { radius: state.radius * 1609.34, color: "#D63E22", weight: 1.5, dashArray: "4 6", fillOpacity: 0.04, interactive: false }).addTo(map) : null;
   // First view: the trucks around Seattle, not the one parked in Tacoma.
   pinPts = list.filter((t) => t.loc && miles({ lat: SEATTLE[0], lon: SEATTLE[1] }, t.loc) < 12).map((t) => [t.loc.lat, t.loc.lon]);
   declutter();
@@ -222,7 +238,7 @@ function declutter() {
     const el = p.m.getElement();
     if (!el) continue;
     const { x, y } = map.latLngToContainerPoint(p.m.getLatLng());
-    const box = [x - p.w / 2, y - 32, x + p.w / 2, y];
+    const box = [x - p.w / 2, y - 64, x + p.w / 2, y];
     const hit = !p.sel && taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]);
     el.style.visibility = hit ? "hidden" : "";
     if (!hit) taken.push(box);
@@ -233,7 +249,7 @@ map.on("zoomend moveend", declutter);
 // ---------- rows ----------
 const saveBtn = (t) => `<button class="save" type="button" data-save="${esc(t.id)}" aria-pressed="${Boolean(state.follows[t.id])}" aria-label="${state.follows[t.id] ? "Unsave" : "Save"} ${esc(t.name)}">${icon("save")}</button>`;
 function row(t, { rich = false, stop = null } = {}) {
-  const ph = rich && heroPhoto(t);
+  const ph = heroPhoto(t);
   const s = stop || t.here;
   const status = stop ? `${stop === t.cur ? `Open til ${t12(stop.t1)}` : `${dayLabel(stop.t0)} ${t12(stop.t0)}`}${t.dist != null ? ` · ${fmtMi(miles(base(), stop.lat != null ? stop : null) ?? t.dist)} mi` : ""}` : statusLine(t);
   const open = stop ? stop === t.cur : t.open;
@@ -259,7 +275,7 @@ function renderExplore(all) {
   const cat = CATS.find((c) => c[0] === state.cat);
   const n = list.length;
   const noun = state.cat === "all" ? (n === 1 ? "truck" : "trucks") : `${cat[1].replace(/es$|s$/, "")} ${n === 1 ? "truck" : "trucks"}`;
-  $("#list-title").textContent = `${n} ${noun}${{ now: " open now", today: " out today", week: " out this week", all: "" }[state.when]}`;
+  $("#list-title").textContent = `${n} ${noun}${{ now: " open now", today: " out today", week: " out this week", all: "" }[state.when]}${state.radius && base() ? ` within ${state.radius} mi` : ""}`;
   const latest = state.trucks.map((t) => t.updatedAt).filter(Boolean).sort().pop();
   $("#checked").textContent = latest ? `Checked ${ago(latest)}` : "";
 
@@ -340,29 +356,29 @@ function confirmed(t) {
   return { sched, facts: t.factsCheckedAt || t.updatedAt };
 }
 
-// ---------- this week on the map ----------
-// Day pins for the next 7 days (one per spot, e.g. "TUE · THU"), a line only between
-// stops on the same day (real movement), and gray dots where the truck has parked before.
+// ---------- upcoming stops on the map ----------
+// One pin per spot with its dates ("DEC 19 · DEC 20"), a dashed line joining the stops in time
+// order, and gray dots where the truck has parked before.
+const spotKey = (s) => `${s.lat.toFixed(4)},${s.lon.toFixed(4)}`;
+const routeStops = (t) => [...(t.cur ? [t.cur] : []), ...t.upcoming].slice(0, 14).filter((s) => s.lat != null);
+const routeSpots = (t) => new Set(routeStops(t).map(spotKey)).size;
 function drawRoute(layer, t) {
   layer.clearLayers();
   const at = (s) => s && s.lat != null;
-  const key = (s) => `${s.lat.toFixed(4)},${s.lon.toFixed(4)}`;
-  const week = t.upcoming.filter((s) => at(s) && s.t0 < Date.now() + 7 * 864e5);
-  const curKey = at(t.cur) ? key(t.cur) : null;
+  const key = spotKey;
+  const week = routeStops(t);
+  const curKey = t.loc ? key(t.loc) : null; // the truck's own pin already marks its first spot
   const spots = new Map();
   for (const s of week) {
     const k = key(s);
-    if (k === curKey) continue; // the truck's own pin already marks where it is now
-    const d = dayLabel(s.t0) === "Today" ? "Today" : DAYS[new Date(s.t0).getDay()];
+    if (k === curKey) continue;
+    const d = dateLabel(s.t0);
     const spot = spots.get(k) || { s, days: [] };
     if (!spot.days.includes(d)) spot.days.push(d);
     spots.set(k, spot);
   }
-  const byDay = {};
-  for (const s of [t.cur, ...week].filter(at)) (byDay[new Date(s.t0).toDateString()] ||= []).push(s);
-  for (const day of Object.values(byDay)) {
-    if (day.length > 1) L.polyline(day.map((s) => [s.lat, s.lon]), { color: "#D63E22", weight: 3, dashArray: "6 6", lineCap: "round" }).addTo(layer);
-  }
+  const line = week.filter((s, i) => i === 0 || key(s) !== key(week[i - 1])).map((s) => [s.lat, s.lon]);
+  if (line.length > 1) L.polyline(line, { color: "#D63E22", weight: 3, dashArray: "6 6", lineCap: "round" }).addTo(layer);
   const seen = new Set([curKey, ...spots.keys()]);
   for (const s of t.past.filter(at).slice(-20)) {
     if (seen.has(key(s))) continue;
@@ -373,7 +389,7 @@ function drawRoute(layer, t) {
     const label = days.length > 3 ? `${days.slice(0, 3).join(" · ")} +` : days.join(" · ");
     L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="pin day"><b>${esc(label.toUpperCase())}</b><i></i></div>` }), title: `${s.place}: ${days.join(", ")}`, zIndexOffset: 900 }).addTo(layer);
   }
-  const pts = [t.cur, ...week].filter(at).map((s) => [s.lat, s.lon]);
+  const pts = week.map((s) => [s.lat, s.lon]);
   return pts.length ? pts : t.past.filter(at).slice(-6).map((s) => [s.lat, s.lon]);
 }
 const routeLayer = L.layerGroup().addTo(map);
@@ -384,18 +400,33 @@ let mini = null;
 function popNote(menu) {
   const say = { "Their website": "their website", "Their ordering page": "their ordering page", "Most mentioned in reviews": "the dishes reviews mention most" };
   const from = [...new Set(menu.filter((m) => m.popular).map((m) => say[m.popularFrom || "Their website"] || "their website"))];
-  return from.length ? `<p class="more">Popular tags are based on ${from.join(" and ")}.</p>` : "";
+  return from.length ? `Popular tags are based on ${from.join(" and ")}.` : "";
 }
 const money = (p) => String(p || "").replace(/\.00\b/g, "");
 function menuRow(m) {
   return `<div class="menu-item">${safeUrl(m.image) ? `<img src="${esc(m.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
     <span class="mi-name">${esc(m.item)}${m.popular ? `<span class="tag pop" title="Popular: ${esc((m.popularFrom || "Their website").toLowerCase())}">POPULAR</span>` : ""}${m.vegan ? '<span class="tag">V</span>' : ""}${m.glutenFree ? '<span class="tag">GF</span>' : ""}</span><span class="price">${esc(money(m.price))}</span></div>`;
 }
+// "Fri Dec 19" for a stop past tomorrow, so a date never reads as this week.
+const stopRow = (t, s) => `<div class="stop${s === t.cur ? " now" : ""}"><span class="caps when">${s === t.cur ? "Now" : dateLabel(s.t0)}<small>${t12(s.t0)} to ${t12(s.t1)}</small></span><span class="where">${esc(s.place)}${s.address && s.address !== s.place ? `<span>${esc(s.address)}</span>` : ""}</span></div>`;
+// A spot the truck returns to is its usual one ("Usually at X · Thu, Fri"); anywhere else is a special stop.
+function stopsHtml(t, stops) {
+  const count = {};
+  for (const s of stops) count[s.place] = (count[s.place] || 0) + 1;
+  const [usual, n] = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
+  const list = (rows) => rows.map((s, i) => (i === 6 ? `<details class="more-stops"><summary class="btn small">Show ${rows.length - 6} more</summary>` : "") + stopRow(t, s)).join("") + (rows.length > 6 ? "</details>" : "");
+  if (n < 2) return `<div class="stops">${list(stops)}</div>`;
+  const regular = stops.filter((s) => s.place === usual), special = stops.filter((s) => s.place !== usual);
+  const days = [...new Set(regular.map((s) => DAYS[new Date(s.t0).getDay()]))].join(", ");
+  const r = regular[0];
+  return `<div class="usual"><span class="caps muted">Usually at</span><b>${esc(usual)}</b>${r.address && r.address !== usual ? `<span class="addr">${esc(r.address)}</span>` : ""}<span class="caps">${days} · ${t12(r.t0)} to ${t12(r.t1)}</span></div>
+    ${special.length ? `<div class="caps muted special-head">Special stops</div><div class="stops">${list(special)}</div>` : ""}`;
+}
 function renderDetail(t) {
   const el = $("#detail");
   if (mini) { mini.remove(); mini = null; }
   if (!t) { el.hidden = true; el.innerHTML = ""; return; }
-  const photos = photosOf(t).filter((p) => p.s > -2).slice(0, 10);
+  const photos = photosOf(t).filter((p) => p.s > -2).slice(0, 13);
   const target = t.cur || t.next;
   const dirUrl = target ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(target.lat != null ? `${target.lat},${target.lon}` : target.address || target.place)}` : "";
   const saved = Boolean(state.follows[t.id]);
@@ -404,8 +435,8 @@ function renderDetail(t) {
   const picks = [...menu].filter((m) => m.popular || safeUrl(m.image)).sort((a, b) => Number(Boolean(b.popular)) - Number(Boolean(a.popular)) || Number(Boolean(safeUrl(b.image))) - Number(Boolean(safeUrl(a.image)))).slice(0, 6);
   const sections = [...new Set(menu.map((m) => m.section || ""))];
   const links = [
-    ["Instagram", t.socials?.instagram, "insta"], ["Facebook", t.socials?.facebook, "ext"], ["Yelp", t.socials?.yelp, "ext"],
-    ["Google Maps", `https://www.google.com/maps/search/${encodeURIComponent(t.name + " food truck Seattle")}`, "ext"],
+    ["Instagram", t.socials?.instagram, "instagram"], ["Facebook", t.socials?.facebook, "facebook"], ["Yelp", t.socials?.yelp, "yelp"],
+    ["Google Maps", `https://www.google.com/maps/search/${encodeURIComponent(t.name + " food truck Seattle")}`, "googlemaps"],
   ].filter(([, u]) => safeUrl(u));
 
   el.innerHTML = `
@@ -413,7 +444,7 @@ function renderDetail(t) {
       <button type="button" data-close aria-label="Close">${icon(desktop.matches ? "back" : "x")}</button>
       <button type="button" class="save" data-save="${esc(t.id)}" aria-pressed="${saved}" aria-label="${saved ? "Unsave" : "Save"} ${esc(t.name)}">${icon("save")}</button>
     </div>
-    ${photos.length ? `<div class="gallery">${photos.map((p) => `<img src="${esc(p.url)}" alt="${esc(p.caption && p.caption.length > 3 ? p.caption : `Photo from ${t.name}`)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`).join("")}</div>`
+    ${photos.length ? `<div class="gallery${photos.length < 3 ? " few" : ""}">${photos.map((p) => `<img src="${esc(p.url)}" alt="${esc(p.caption && p.caption.length > 3 && !/^https?:|\.(jpe?g|png|webp)/i.test(p.caption) ? p.caption : `Photo from ${t.name}`)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`).join("")}</div>`
       : `<div class="d-hero-icon"><img src="${catIcon(t.cat[2])}" alt=""></div>`}
     <div class="d-body">
       <div class="d-title">
@@ -434,21 +465,20 @@ function renderDetail(t) {
         ${t.phone ? `<a class="btn" href="tel:${esc(t.phone.replace(/[^\d+]/g, ""))}">${icon("phone")}Call</a>` : ""}
       </div>
       ${target ? `<div class="card">
-          ${target.lat != null ? `<a class="mini" href="${esc(dirUrl)}" target="_blank" rel="noopener" aria-label="Directions to ${esc(target.place)}"><div id="mini"></div></a>` : ""}
-          <span class="place">${esc(target.place)}</span>
+          ${target.lat != null && !desktop.matches ? `<a class="mini" href="${esc(dirUrl)}" target="_blank" rel="noopener" aria-label="Directions to ${esc(target.place)}"><div id="mini"></div></a>` : ""}
+          <span class="place">${target.source && target.source === target.place ? "At " : ""}${esc(target.place)}</span>
           ${target.address && target.address !== target.place ? `<span class="addr">${esc(target.address)}</span>` : ""}
           <span class="caps when-line${t.cur ? " now" : ""}">${t.cur ? "Here now" : `Next · ${dayLabel(target.t0)}`} · ${t12(target.t0)} to ${t12(target.t1)}${t.dist != null ? ` · ${fmtMi(t.dist)} mi away` : ""}</span>
           <span class="src">${esc(seenLine(t, target))}${safeUrl(target.sourceUrl) && !/\.ics/i.test(target.sourceUrl) ? ` · <a href="${esc(target.sourceUrl)}" target="_blank" rel="noopener">check it</a>` : ""}</span>
         </div>`
       : `<div class="card empty-card"><span class="place">No upcoming stops posted</span><span class="addr">${esc(t.name)} hasn't shared a schedule we can read. Their ${links.length ? links.map(([n]) => n).slice(0, 2).join(" or ") : "website"} usually says where they'll be.</span></div>`}
-      ${stops.length > 1 ? `<div class="d-section"><div class="sec-head"><h2>Upcoming stops</h2>${desktop.matches ? `<button class="btn small" type="button" data-route aria-pressed="${state.route}">${state.route ? "Hide on map" : "Show on map"}</button>` : ""}</div><div class="stops">${stops.map((s, i) => (i === 6 ? '<details class="more-stops"><summary class="btn small">Show ' + (stops.length - 6) + ' more</summary>' : "") + `
-        <div class="stop${s === t.cur ? " now" : ""}"><span class="caps when">${s === t.cur ? "Now" : dayLabel(s.t0)}<small>${t12(s.t0)} to ${t12(s.t1)}</small></span><span class="where">${esc(s.place)}${s.address && s.address !== s.place ? `<span>${esc(s.address)}</span>` : ""}</span></div>`).join("")}${stops.length > 6 ? "</details>" : ""}</div></div>` : ""}
-      ${picks.length ? `<div class="d-section"><h2>${picks.some((m) => m.popular) ? "Popular" : "Highlights"}</h2><div class="picks">${picks.map((m) => `
+      ${stops.length > 1 ? `<div class="d-section"><div class="sec-head"><h2>Upcoming stops</h2>${desktop.matches && routeSpots(t) > 1 ? `<button class="btn small" type="button" data-route aria-pressed="${state.route}">${state.route ? "Hide on map" : "Show on map"}</button>` : ""}</div>${stopsHtml(t, stops)}</div>` : ""}
+      ${picks.length ? `<div class="d-section"><h2>${picks.some((m) => m.popular) ? `Popular${popNote(menu) ? `<button type="button" class="tip" aria-label="${esc(popNote(menu))}" data-tip="${esc(popNote(menu))}">i</button>` : ""}` : "Highlights"}</h2><div class="picks">${picks.map((m) => `
         <div class="pick">${safeUrl(m.image) ? `<img src="${esc(m.image)}" alt="${esc(m.item)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'pick-ph'}))">` : `<span class="pick-ph"><img src="${catIcon(t.cat[2])}" alt=""></span>`}<span class="pick-name">${esc(m.item)}</span><span class="caps">${esc(money(m.price)) || "&nbsp;"}</span></div>`).join("")}</div></div>` : ""}
       ${menu.length ? `<div class="d-section"><h2>Menu <span class="count">${menu.length} items</span></h2>${(() => {
         const block = (items) => sections.map((sec) => { const rows = items.filter((m) => (m.section || "") === sec); return rows.length ? `${sec && sections.length > 1 ? `<div class="caps menu-sec">${esc(sec)}</div>` : ""}${rows.map(menuRow).join("")}` : ""; }).join("");
         return menu.length > 10 ? `${block(menu.slice(0, 8))}<details class="more-menu"><summary class="btn small">Show all ${menu.length} items</summary>${block(menu.slice(8))}</details>` : block(menu);
-      })()}${menu.some((m) => m.price) ? "" : '<p class="more">Prices aren\'t posted for this menu.</p>'}${popNote(menu)}</div>` : `<div class="d-section"><h2>Menu</h2><p class="more">We haven't found a menu for ${esc(t.name)} yet${safeUrl(t.website) ? `. Their <a href="${esc(t.website)}" target="_blank" rel="noopener">website</a> may have one` : ""}.</p></div>`}
+      })()}${menu.some((m) => m.price) ? "" : '<p class="more">Prices aren\'t posted for this menu.</p>'}</div>` : `<div class="d-section"><h2>Menu</h2><p class="more">We haven't found a menu for ${esc(t.name)} yet${safeUrl(t.website) ? `. Their <a href="${esc(t.website)}" target="_blank" rel="noopener">website</a> may have one` : ""}.</p></div>`}
       ${(() => {
         const c = t.catering || {}, cf = confirmed(t);
         const contact = [
@@ -467,7 +497,7 @@ function renderDetail(t) {
         </dl></div>`;
       })()}
       ${t.description ? `<div class="d-section"><h2>About</h2><p class="about">${esc(t.description)}</p></div>` : ""}
-      ${links.length ? `<div class="d-section"><h2>Find them online</h2><div class="links">${links.map(([n, u, ic]) => `<a class="btn small" href="${esc(u)}" target="_blank" rel="noopener">${icon(ic)}${n}</a>`).join("")}</div></div>` : ""}
+      ${links.length ? `<div class="d-section"><h2>Find them online</h2><div class="social-links">${links.map(([n, u, ic]) => `<a class="social" href="${esc(u)}" target="_blank" rel="noopener" aria-label="${n}" title="${n}"><img src="/icons/social/${ic}.svg" alt=""></a>`).join("")}</div></div>` : ""}
       <details class="sources"><summary>Where this info came from ${icon("chev")}</summary>
         ${(t.sources || []).map((s) => `<div class="src-row"><span>${safeUrl(s.url) ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.src)}</a>` : esc(s.src)} · ${esc(s.field)}</span><span class="muted">${ago(s.when)}</span></div>`).join("")}
       </details>
@@ -479,7 +509,7 @@ function renderDetail(t) {
     mini = L.map(box, { zoomControl: false, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, tap: false });
     mini.attributionControl.setPrefix(false);
     tiles(mini, true);
-    L.marker([target.lat, target.lon], { icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="pin sel"><b>${esc(pinText(t))}</b><i></i></div>` }), interactive: false, zIndexOffset: 1000 }).addTo(mini);
+    L.marker([target.lat, target.lon], { icon: L.divIcon({ className: "", iconSize: [0, 0], html: pinHtml(t, "sel") }), interactive: false, zIndexOffset: 1000 }).addTo(mini);
     mini.setView([target.lat, target.lon], 15);
     setTimeout(() => mini?.invalidateSize(), 0);
   }
@@ -496,7 +526,7 @@ function render() {
   const selT = state.sel && all.find((t) => t.id === state.sel);
   if (selT && !pins.some((p) => p.sel)) drawMap([selT]);
   renderDetail(selT);
-  const routePts = selT && state.route && desktop.matches ? drawRoute(routeLayer, selT) : (routeLayer.clearLayers(), []);
+  const routePts = selT && state.route && desktop.matches && routeSpots(selT) > 1 ? drawRoute(routeLayer, selT) : (routeLayer.clearLayers(), []);
   if (selT && desktop.matches && selT.id !== lastRouted) {
     map.invalidateSize();
     if (routePts.length > 1) map.fitBounds(L.latLngBounds(routePts).pad(0.2), { maxZoom: 15 });
@@ -613,15 +643,28 @@ function toggleSave(id) {
   render();
 }
 
-$("#loc-chip").onclick = () => {
+function locate(then = () => map.setView([state.here.lat, state.here.lon], 13)) {
   const label = $("#loc-label");
   if (!navigator.geolocation) { label.textContent = "Location unavailable"; return; }
   label.textContent = "Finding you…";
   navigator.geolocation.getCurrentPosition(
-    (pos) => { state.here = { lat: pos.coords.latitude, lon: pos.coords.longitude }; render(); map.setView([state.here.lat, state.here.lon], 13); },
-    () => { label.textContent = "Location off"; setTimeout(render, 2500); },
+    (pos) => { state.here = { lat: pos.coords.latitude, lon: pos.coords.longitude }; render(); then(); },
+    () => { label.textContent = "Location off"; state.radius = 0; $("#radius").value = "0"; $("#near-btn").setAttribute("aria-pressed", "false"); setTimeout(render, 2500); },
     { timeout: 10000 });
-};
+}
+$("#loc-chip").onclick = () => locate();
+// Near me: find the person, then show trucks within the chosen distance and frame that circle.
+function setRadius(mi) {
+  state.radius = mi;
+  $("#radius").value = String(mi);
+  $("#near-btn").setAttribute("aria-pressed", String(mi > 0));
+  const frame = () => { render(); if (radiusRing) map.fitBounds(radiusRing.getBounds(), { padding: [16, 16] }); };
+  if (mi && !state.here) locate(frame); else frame();
+}
+$("#near-btn").onclick = () => setRadius(state.radius ? 0 : 3);
+$("#radius").onchange = (e) => setRadius(+e.target.value);
+// Show the person's dot without asking again if they already allowed location.
+navigator.permissions?.query({ name: "geolocation" }).then((p) => { if (p.state === "granted") locate(() => {}); }).catch(() => {});
 
 // ---------- profile ----------
 const pf = $("#profile-form");

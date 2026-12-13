@@ -1,14 +1,26 @@
 // Photos and menu details found on a truck's own pages (and, carefully, the web).
 // Nothing here is generated: every image is a URL we found.
 
-const SKIP = /logo|icon|favicon|sprite|badge|avatar|button|pixel|placeholder|spinner|loader|qr|map|schedul|calendar|flag|payment|visa|mastercard|doordash|ubereats|grubhub|yelp|instagram|facebook|twitter|tiktok|google|apple|play-store|app-store|\.svg|\.gif|data:/i;
-const IMG = /\.(jpe?g|png|webp)(\?|$)|format=(jpe?g|png|webp)|images\.squarespace-cdn|wixstatic|cloudinary|ctfassets|imgix|shopify/i;
+export const SKIP = /logo|icon|favicon|sprite|badge|avatar|button|pixel|placeholder|spinner|loader|qr|map|schedul|calendar|flag|payment|visa|mastercard|doordash|ubereats|grubhub|yelp|instagram|facebook|twitter|tiktok|google|apple|play-store|app-store|\.svg|\.gif|data:/i;
+export const IMG = /\.(jpe?g|png|webp)(\?|$|\/:\/)|format=(jpe?g|png|webp)|images\.squarespace-cdn|wixstatic|cloudinary|ctfassets|imgix|shopify/i;
 
 const decode = (t) => String(t || "").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#039;|&apos;/g, "'");
 const norm = (s) => String(s || "").toLowerCase().replace(/&amp;/g, "&").replace(/[^a-z0-9]+/g, " ").trim();
 const keyOf = (u) => {
   try { const x = new URL(u); return (x.host + x.pathname).replace(/[-_](\d{2,4}x\d{2,4}|scaled|thumb|small|large)(?=\.)/i, "").toLowerCase(); } catch { return u; }
 };
+
+/**
+ * Site builders serve thumbnails by URL; ask for the full-size image instead (blurry photos came from
+ * Wix "w_63,h_55" thumbnails). Wix: drop /v1/fill/..., GoDaddy: drop /:/rs=..., Squarespace: format=1500w.
+ */
+export function fullSize(u) {
+  let s = String(u || "");
+  if (/static\.wixstatic\.com\/media\//.test(s)) s = s.replace(/(\/media\/[^/]+?)\/v1\/.*$/, "$1");
+  if (/img\d*\.wsimg\.com\//.test(s)) s = s.replace(/\/:\/.*$/, "/:/rs=w:1200");
+  if (/squarespace-cdn\.com/.test(s)) s = s.replace(/([?&])format=\d+w/, "$1format=1500w");
+  return s.startsWith("//") ? "https:" + s : s;
+}
 
 /** <img> tags with their alt text and the biggest srcset candidate. */
 export function imgTags(html, baseUrl) {
