@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS photos (
   from_label text,
   caption   text
 );
+ALTER TABLE photos ADD COLUMN IF NOT EXISTS kind text; -- food, truck, menu, people, place, logo, other (from Claude)
 CREATE INDEX IF NOT EXISTS photos_truck ON photos (truck_id, position);
 
 CREATE TABLE IF NOT EXISTS sources (

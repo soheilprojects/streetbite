@@ -73,7 +73,7 @@ function dayLabel(ms) {
   if (sameDay(d, now)) return "Today";
   const tmr = new Date(now); tmr.setDate(now.getDate() + 1);
   if (sameDay(d, tmr)) return "Tomorrow";
-  return DAYS[d.getDay()];
+  return ms - Date.now() > 6 * 864e5 ? fmtDay(ms) : DAYS[d.getDay()]; // a bare "Fri" a month out reads as this Friday
 }
 function ago(iso) {
   const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
@@ -130,6 +130,9 @@ const FOODY = /taco|burger|bbq|brisket|ribs?\b|pizza|sandwich|bowl|plate|dish|fo
 function photosOf(t) {
   const items = (t.menu || []).map((m) => (m.item || "").toLowerCase()).filter((x) => x.length > 3);
   return (t.photos || []).filter((p) => safeUrl(p.url)).map((p, i) => {
+    // Photos Claude has looked at carry a kind; trust it over the URL guesses below.
+    const KIND = { food: 3, truck: 0, menu: -1, people: -1, place: -1, logo: -3, other: -3 };
+    if (p.kind in KIND) return { ...p, s: KIND[p.kind], i };
     const hay = `${p.url} ${p.caption || ""}`.toLowerCase();
     let s = 0;
     if (BAD.test(hay)) s -= 2;
@@ -180,7 +183,7 @@ let meMarker = null, didFit = false, pins = [], pinPts = [];
 function pinText(t) {
   const c = t.cuisines?.[0] || t.cat[1] || "Truck";
   const word = c.length <= 11 ? c : c.split(/[\s/&-]/)[0].slice(0, 11);
-  const tail = t.open ? (t.dist != null ? fmtMi(t.dist) : "Now") : t.laterToday ? t12(t.next.t0) : t.next ? DAYS[new Date(t.next.t0).getDay()] : "";
+  const tail = t.open ? (t.dist != null ? fmtMi(t.dist) : "Now") : t.laterToday ? t12(t.next.t0) : t.next ? dayLabel(t.next.t0) : "";
   return `${word} ${tail}`.trim().toUpperCase();
 }
 function drawMap(list) {

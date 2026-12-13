@@ -104,6 +104,52 @@ Return empty lists for anything the image doesn't show.`;
   );
 }
 
+const StopsOnly = z.object({ stops: z.array(Stop) });
+
+/** Dated stops written as text on a truck's schedule or locations page. */
+export async function extractStops({ name, url, text }) {
+  const prompt = `Today is ${today()}. Below is text from ${url}, a page of ${name}, a Seattle-area food truck.
+List each stop the page gives a specific date for. Skip weekly patterns with no dates
+(the page may be old). Return an empty list if the page has no dated schedule.
+
+PAGE TEXT:
+${text}`;
+  return (await parse([{ type: "text", text: prompt }], StopsOnly, 8000)).stops;
+}
+
+const PhotoLabels = z.object({
+  photos: z.array(z.object({
+    index: z.number().int(),
+    kind: z.enum(["food", "truck", "menu", "people", "place", "logo", "other"])
+      .describe("food: dishes are the main subject. truck: the truck or cart. menu: a menu board or price list. people: staff or crowds. place: a venue or room. logo: a logo, flyer or graphic."),
+  })),
+});
+
+/** Label what each photo shows, so food photos can lead. Images are numbered from 0 in order. */
+export async function labelPhotos(name, urls) {
+  const content = urls.flatMap((url, i) => [{ type: "text", text: `Image ${i}:` }, { type: "image", source: { type: "url", url } }]);
+  content.push({ type: "text", text: `These photos are from ${name}, a food truck. Label what each one mainly shows.` });
+  return (await parse(content, PhotoLabels, 2000)).photos;
+}
+
+const RatingPick = z.object({
+  found: z.boolean().describe("True only if a result states a star rating and review count for this exact food truck"),
+  rating: z.number().describe("Stars out of 5, e.g. 4.5"),
+  reviews: z.number().int().describe("Number of reviews behind that rating"),
+  url: z.string().describe("URL of the result that states it"),
+});
+
+/** A star rating for this truck quoted in search results (Yelp, Google, Tripadvisor...), or found: false. */
+export async function pickRating({ name, results }) {
+  const list = results.map((r, i) => `[${i}] ${r.url}\n${r.title}\n${r.content}`).join("\n\n");
+  const prompt = `Search results about ${name}, a Seattle-area food truck. Does any result state its star rating and
+number of reviews (from Yelp, Google, Tripadvisor or similar)? Only count ratings for this truck, not a restaurant
+or another business with a similar name. Prefer Yelp, then Google.
+
+${list}`;
+  return parse([{ type: "text", text: prompt }], RatingPick, 1000);
+}
+
 export async function extractFacts({ name, text }) {
   const prompt = `Below is text from the website of ${name}, a Seattle-area food truck.
 Pull out only these facts. Use what the pages say; leave fields empty or false when they don't say.

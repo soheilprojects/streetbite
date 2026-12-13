@@ -63,7 +63,7 @@ export async function loadTrucks() {
       popular: r.popular, image: r.image, popularFrom: r.popular_from,
     }));
   }
-  for (const r of p) trucks[r.truck_id].photos.push(drop({ url: r.url, from: r.from_label, caption: r.caption }));
+  for (const r of p) trucks[r.truck_id].photos.push(drop({ url: r.url, from: r.from_label, caption: r.caption, kind: r.kind }));
   for (const r of src) trucks[r.truck_id].sources.push(drop({ src: r.label, field: r.field, url: r.url, when: iso(r.checked_at) }));
   return trucks;
 }
@@ -89,7 +89,7 @@ async function writeTrucks(trucks) {
     gluten_free: m.glutenFree, image: m.image, popular: Boolean(m.popular), popular_from: m.popularFrom,
   })));
   const photos = list.flatMap((t) => (t.photos || []).filter((p) => p.url).map((p, i) => ({
-    truck_id: t.id, position: i, url: p.url, from_label: p.from, caption: p.caption,
+    truck_id: t.id, position: i, url: p.url, from_label: p.from, caption: p.caption, kind: p.kind,
   })));
   const sources = list.flatMap((t) => (t.sources || []).map((s, i) => ({
     truck_id: t.id, position: i, label: s.src, field: s.field, url: s.url, checked_at: ts(s.when),
@@ -159,10 +159,14 @@ export function slugify(s) {
  * Merge stops into a truck without ever deleting old ones, so the route
  * history keeps growing even when a source only shows upcoming stops.
  */
+// Calendar entries customers can't walk up to.
+export const NOT_PUBLIC = /\bprivate (event|party|catering)\b|^closed\b|no truck|^(busy|off|tbd)$/i;
+
 export function mergeStops(truck, stops) {
   truck.stops = truck.stops || {};
   let added = 0;
   for (const s of stops) {
+    if (NOT_PUBLIC.test(s.place || "")) continue;
     const key = `${s.start}|${(s.address || s.place || "").toLowerCase().replace(/\s+/g, " ").trim()}`;
     if (!truck.stops[key]) added++;
     truck.stops[key] = { ...(truck.stops[key] || {}), ...s };

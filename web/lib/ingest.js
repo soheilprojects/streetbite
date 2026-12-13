@@ -113,7 +113,7 @@ function ratingFrom(listings, name) {
   return {};
 }
 
-function stopFromParsed(s, source, sourceUrl) {
+export function stopFromParsed(s, source, sourceUrl) {
   if (!s.date) return null;
   const start = new Date(`${s.date}T${s.startTime || "11:00"}:00-08:00`);
   const end = s.endTime ? new Date(`${s.date}T${s.endTime}:00-08:00`) : null;

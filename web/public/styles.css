@@ -96,7 +96,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; }
 }
 .sheet.dragging { transition: none; }
 .grab { padding: 8px 0 4px; display: flex; justify-content: center; touch-action: none; cursor: grab; }
-.handle { width: 48px; height: 20px; border: 0; background: none; padding: 0; position: relative; }
+.handle { width: 48px; height: 28px; border: 0; background: none; padding: 0; position: relative; }
 .handle::after { content: ""; position: absolute; left: 6px; right: 6px; top: 8px; height: 4px; border-radius: 2px; background: #D9D6CF; }
 .views { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 24px; }
 .sheet-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 4px 0 12px; }
@@ -295,3 +295,4 @@ body:not([data-view="explore"]) .grab { visibility: hidden; height: 12px; paddin
 
 ::selection { background: var(--blush); color: var(--ink); }
 input { caret-color: var(--tomato); }
+.src a, .sources a { display: inline-block; padding: 12px 4px; margin: -12px -4px; } /* 44px-ish tap target, same layout */

@@ -59,7 +59,8 @@ export async function fetchCalendarStops(calendarId, { from, to } = {}) {
       stops.push({
         start: new Date(inst.start).toISOString(),
         end: inst.end ? new Date(inst.end).toISOString() : null,
-        place: tidyPlace(summary),
+        // A long summary is a note ("Now open Sundays. Restaurant in Burien M-F..."), not a place name.
+        place: summary.length > 50 && location ? location.split(",")[0].trim() : tidyPlace(summary),
         address: location,
         source: "Google Calendar",
         sourceUrl: icsUrl(calendarId),
@@ -80,7 +81,7 @@ function tidyPlace(s) {
   const t = s.trim();
   // "DOWNTOWN SEATTLE" -> "Downtown Seattle", keep mixed case as is
   if (t && t === t.toUpperCase()) {
-    return t.toLowerCase().replace(/\b([a-z])/g, (c) => c.toUpperCase()).replace(/\(([a-z])/g, (m, c) => "(" + c.toUpperCase());
+    return t.toLowerCase().replace(/(^|[\s(\-/])([a-z])/g, (m, p, c) => p + c.toUpperCase()); // not after an apostrophe: Chuck's
   }
   return t;
 }
