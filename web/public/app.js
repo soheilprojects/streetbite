@@ -191,7 +191,7 @@ function renderFilters() {
 }
 
 // ---------- map ----------
-const map = L.map("map", { zoomControl: false, attributionControl: true, maxZoom: 16 }).setView(SEATTLE, 12);
+const map = L.map("map", { zoomControl: false, attributionControl: true, maxZoom: 18 }).setView(SEATTLE, 12);
 const near = L.control({ position: "topright" });
 near.onAdd = () => {
   const d = L.DomUtil.create("div", "near");
@@ -210,13 +210,15 @@ legend.onAdd = () => {
 legend.addTo(map);
 L.control.zoom({ position: "topright" }).addTo(map);
 map.attributionControl.setPosition(desktop.matches ? "bottomright" : "topleft"); // the phone sheet covers the bottom
-// Esri's light gray canvas: free with attribution, no key, quiet enough for tag pins.
-const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
+// OpenFreeMap's "Liberty" style: free, no key, soft colors (green parks, blue water) like Google or Airbnb maps.
 function tiles(m, short = false) {
-  L.tileLayer(ESRI + "World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16, attribution: short ? "&copy; Esri, OSM" : "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors" }).addTo(m);
-  L.tileLayer(ESRI + "World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16 }).addTo(m);
+  L.maplibreGL({ style: "https://tiles.openfreemap.org/styles/liberty", attribution: short ? "&copy; OpenFreeMap, OSM" : '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(m);
 }
 tiles(map, !desktop.matches); // short credit on phones, where it sits under the zoom buttons
+// Layer order when a truck is open: other (muted) pins, then its route line, then its own pins.
+map.createPane("dimPins").style.zIndex = 450;
+map.createPane("routeLine").style.zIndex = 620;
+map.createPane("activePins").style.zIndex = 650;
 const pinLayer = L.layerGroup().addTo(map);
 let meMarker = null, radiusRing = null, didFit = false, pins = [], pinPts = [];
 
@@ -235,7 +237,7 @@ function drawMap(list) {
     const sel = t.id === state.sel;
     const cls = (sel ? "sel" : t.open ? "open" : t.laterToday ? "" : "later") + (state.sel && !sel ? " dim" : "");
     const icon = L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: pinHtml(t, cls) });
-    const m = L.marker([t.loc.lat, t.loc.lon], { icon, zIndexOffset: sel ? 1000 : t.open ? 500 : t.laterToday ? 200 : 0, title: `${t.name}, ${t.status}`, keyboard: true })
+    const m = L.marker([t.loc.lat, t.loc.lon], { icon, pane: sel ? "activePins" : state.sel ? "dimPins" : "markerPane", zIndexOffset: sel ? 1000 : t.open ? 500 : t.laterToday ? 200 : 0, title: `${t.name}, ${t.status}`, keyboard: true })
       .on("click", () => openTruck(t.id)).addTo(pinLayer);
     pins.push({ m, sel, w: Math.max(t.name.length * 7, pinWhen(t).length * 6) + 22 });
   }
@@ -258,17 +260,22 @@ function fitOnce() {
   map.fitBounds(L.latLngBounds(pinPts).pad(0.15), { maxZoom: 14, paddingTopLeft: [16, 16], paddingBottomRight: [16, covered + 16] });
   didFit = true;
 }
-// Tag pins collide when zoomed out: keep the most useful one (selected, open, then soonest) and hide the rest.
+// Every pin stays on the map. Zoomed out, pins show just their food icon; zoomed in, they show the name
+// and time, and a pin whose label would cover a more useful one (selected, open, then soonest) stays an icon.
 function declutter() {
-  const taken = [];
+  const taken = [], wide = map.getZoom() >= 13, spot = new Map();
   for (const p of pins) {
     const el = p.m.getElement();
     if (!el) continue;
     const { x, y } = map.latLngToContainerPoint(p.m.getLatLng());
     const box = [x - p.w / 2, y - 64, x + p.w / 2, y];
-    const hit = !p.sel && taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]);
-    el.style.visibility = hit ? "hidden" : "";
-    if (!hit) taken.push(box);
+    const full = p.sel || (wide && !taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]));
+    el.firstElementChild?.classList.toggle("compact", !full);
+    // Trucks parked at the same spot would sit exactly on top of each other: fan the icons out sideways.
+    const k = `${Math.round(x / 4)},${Math.round(y / 4)}`, n = spot.get(k) || 0;
+    spot.set(k, n + 1);
+    el.style.marginLeft = full ? "" : `${n % 2 ? -(n + 1) * 14 : n * 14}px`;
+    if (full) taken.push(box);
   }
 }
 map.on("zoomend moveend", declutter);
@@ -416,16 +423,16 @@ function drawRoute(layer, t) {
     spots.set(k, spot);
   }
   const line = week.filter((s, i) => i === 0 || key(s) !== key(week[i - 1])).map((s) => [s.lat, s.lon]);
-  if (line.length > 1) L.polyline(line, { color: "#D63E22", weight: 3, dashArray: "6 6", lineCap: "round" }).addTo(layer);
+  if (line.length > 1) L.polyline(line, { pane: "routeLine", color: "#D63E22", weight: 3, dashArray: "6 6", lineCap: "round" }).addTo(layer);
   const seen = new Set([curKey, ...spots.keys()]);
   for (const s of t.past.filter(at).slice(-20)) {
     if (seen.has(key(s))) continue;
     seen.add(key(s));
-    L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", iconSize: [0, 0], html: '<div class="dot past"></div>' }), interactive: false, title: `Parked here before: ${s.place}` }).addTo(layer);
+    L.marker([s.lat, s.lon], { pane: "routeLine", icon: L.divIcon({ className: "", iconSize: [0, 0], html: '<div class="dot past"></div>' }), interactive: false, title: `Parked here before: ${s.place}` }).addTo(layer);
   }
   for (const { s, days } of spots.values()) {
     const label = days.length > 3 ? `${days.slice(0, 3).join(" · ")} +` : days.join(" · ");
-    L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="pin day"><b>${esc(label.toUpperCase())}</b><i></i></div>` }), title: `${s.place}: ${days.join(", ")}`, zIndexOffset: 900 }).addTo(layer);
+    L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="pin day"><b>${esc(label.toUpperCase())}</b><i></i></div>` }), title: `${s.place}: ${days.join(", ")}`, pane: "activePins" }).addTo(layer);
   }
   const pts = week.map((s) => [s.lat, s.lon]);
   return pts.length ? pts : t.past.filter(at).slice(-6).map((s) => [s.lat, s.lon]);

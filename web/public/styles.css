@@ -376,3 +376,9 @@ input { caret-color: var(--tomato); }
 /* Floating tooltip (see app.js): never clipped by scrolling panels. */
 .tip::after { display: none; }
 .tipbox { position: fixed; z-index: 2000; max-width: min(260px, calc(100vw - 16px)); padding: 8px 10px; border-radius: 10px; background: var(--ink); color: #fff; font: 400 12px/1.4 "Satoshi", system-ui, sans-serif; pointer-events: none; box-shadow: 0 4px 16px rgb(0 0 0 / .18); }
+/* Slightly softer than the Liberty style's own colors, so the pins stay loudest. */
+.leaflet-tile-pane { filter: saturate(.4) brightness(1.04) hue-rotate(-8deg); }
+/* Zoomed out (or crowded): a pin is just its food icon. */
+.pin.compact b, .pin.compact i { display: none; }
+.pin.compact .pin-ico { margin-bottom: 0; width: 30px; height: 30px; padding: 3px; box-shadow: 0 1px 4px rgb(0 0 0 / .2); }
+.pin.compact.open .pin-ico { border-width: 2.5px; }
