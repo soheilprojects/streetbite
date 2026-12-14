@@ -235,7 +235,10 @@ legend.onAdd = () => {
 };
 legend.addTo(map);
 L.control.zoom({ position: "topright" }).addTo(map);
-map.attributionControl.setPosition(desktop.matches ? "bottomright" : "topright"); // the phone sheet covers the bottom
+map.attributionControl.setPosition("bottomright");
+// Phone: the credit sits behind a small "i" just above the list (OpenStreetMap requires it to be reachable).
+document.body.insertAdjacentHTML("beforeend", '<button type="button" class="credit-i" id="credit-i" aria-label="Map credits" aria-expanded="false">i</button>');
+$("#credit-i").onclick = (e) => e.currentTarget.setAttribute("aria-expanded", document.body.classList.toggle("credits"));
 // OpenFreeMap's minimal "Positron" map (free, no key), recolored like Google's or Airbnb's light maps:
 // soft green parks, light blue water, white roads, few labels, so the truck pins are what stands out.
 const MAP_COLORS = {
@@ -291,7 +294,7 @@ function stopFits(s) {
 }
 function spotHtml(k, g, cls) {
   const chips = g.items.slice(1).map((x, i) => `<button type="button" class="tl-chip" data-spot="${k}" data-chip="${i + 1}" aria-pressed="false" aria-label="${esc(`${x.t.name}, ${pinWhen(x.t, x.s) || "usual spot"}`)}"><img src="${catIcon(x.t.cat[2])}" alt="">${esc(chipDay(x.t, x.s))}</button>`).join("");
-  return `<div class="spot">${pinHtml(g.items[0].t, cls, g.items[0].s)}<div class="spot-tl" role="group" aria-label="More trucks here">${chips}</div></div>`;
+  return `<div class="spot">${pinHtml(g.items[0].t, cls, g.items[0].s)}<span class="spot-ttl" aria-hidden="true">More here this week</span><div class="spot-tl" role="group" aria-label="More trucks here this week">${chips}</div></div>`;
 }
 function drawMap(list) {
   pinLayer.clearLayers();
@@ -836,15 +839,19 @@ const sheet = $("#sheet");
 let snaps = [0, 0, 0], snap = 1;
 function layoutSheet() {
   if (desktop.matches) { setTimeout(() => map.invalidateSize(), 0); return; }
-  const top = (state.view === "explore" ? $(".filters") : $(".top")).getBoundingClientRect().bottom + 8;
+  const explore = state.view === "explore", head = $(".filters").getBoundingClientRect().bottom + 8;
+  const top = explore ? 0 : $(".top").getBoundingClientRect().bottom + 8;
   document.documentElement.style.setProperty("--sheet-top", `${Math.round(top)}px`);
-  const h = sheet.getBoundingClientRect().height || innerHeight - top - 64;
-  snaps = [0, Math.max(0, Math.round(h - 440)), Math.max(0, Math.round(h - 132))]; // middle stop: about 3 trucks in view
+  document.documentElement.style.setProperty("--head-h", `${Math.round(head)}px`);
+  const h = innerHeight - top - $(".tabbar").offsetHeight;
+  // full: covers the map, the search sits on it; middle: 2 trucks in view; low: just the title
+  snaps = [0, Math.max(0, Math.round(h - 360)), Math.max(0, Math.round(h - 132))];
   setY(snaps[snap]);
   setTimeout(() => map.invalidateSize(), 0);
 }
 function setY(y) {
-  sheet.style.setProperty("--y", `${y}px`);
+  document.documentElement.style.setProperty("--y", `${y}px`);
+  document.body.classList.toggle("sheet-full", !desktop.matches && state.view === "explore" && y < 8);
   $("#handle").setAttribute("aria-label", snap === 0 ? "Collapse list" : "Expand list");
 }
 let drag = null;
@@ -919,13 +926,20 @@ document.addEventListener("change", (e) => {
 // ---------- phone: search, when and where panes ----------
 function openPane(id) {
   const p = $(id);
+  p.classList.remove("closing");
   p.hidden = false;
   // Search opens the keyboard; the menus just take focus, so a phone keyboard doesn't cover them.
   const f = p.querySelector("#sq") || p.querySelector("h2");
   if (f.tagName === "H2") f.setAttribute("tabindex", "-1");
   f.focus({ preventScroll: true });
 }
-function closePane(p) { p.hidden = true; }
+function closePane(p) {
+  if (p.hidden || p.classList.contains("closing")) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { p.hidden = true; return; }
+  p.classList.add("closing");
+  const done = (e) => { if (e.target !== p) return; p.removeEventListener("animationend", done); p.hidden = true; p.classList.remove("closing"); };
+  p.addEventListener("animationend", done);
+}
 $("#when-btn").onclick = () => openPane("#when-pane");
 $("#where-btn").onclick = () => { renderWhere(); openPane("#where-pane"); };
 $("#sbtn").onclick = () => { $("#sq").value = state.q; renderSearch(); openPane("#search-pane"); };

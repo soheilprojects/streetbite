@@ -9,7 +9,7 @@
   --tomato: #D63E22; --tomato-ink: #A92E17; --blush: #FCEBE6; --field: #F4F3EF; --line: #E7E5E0; --paper: #FFFFFF;
   --green: #1E8E5A; --map: #F2F1EC;
   --tab-h: 64px; --safe-b: env(safe-area-inset-bottom, 0px);
-  --sheet-top: 300px; --y: 0px;
+  --sheet-top: 300px; --y: 60vh;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -489,3 +489,72 @@ input { caret-color: var(--tomato); }
   .spotcards { bottom: 140px; } /* above the list when it's pulled down */
 }
 #where-msg:empty { display: none; }
+
+/* ---------- round 6: tiles, credit, chip title, sheet, menus, rows, tap areas ---------- */
+.spot-ttl { position: absolute; top: 10px; left: 0; transform: translateX(-50%); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink); white-space: nowrap; text-shadow: 0 0 4px #fff, 0 0 8px #fff; pointer-events: none; }
+.spot-tl { top: 26px; }
+.spot.compact .spot-ttl { display: none; }
+.tl-chip { height: 36px; padding: 0 12px 0 6px; border-radius: 18px; }
+.credit-i { display: none; }
+.sc-go, .sc-close { width: 44px; height: 44px; }
+.sc-close { top: -50px; }
+.save { width: 44px; height: 44px; border-radius: 12px; }
+.d-top button { width: 44px; height: 44px; border-radius: 50%; }
+.dist .chip { height: 44px; padding: 0 16px; }
+.ph, .row:not(.rich) .ph, .ico { width: 80px; height: 80px; }
+.row { padding: 14px 0; gap: 14px; }
+.row-name, .row.rich .row-name { font-size: 17px; }
+
+/* menus slide up; search rises in */
+@keyframes pane-in { from { opacity: 0; } }
+@keyframes card-in { from { transform: translateY(100%); } }
+@keyframes full-in { from { opacity: 0; transform: translateY(24px); } }
+.pane:not([hidden]) { animation: pane-in .3s cubic-bezier(.65,0,.35,1); }
+.pane:not([hidden]) .pane-card { animation: card-in .3s cubic-bezier(.65,0,.35,1); }
+.pane.full:not([hidden]) { animation: full-in .28s cubic-bezier(.65,0,.35,1); }
+@keyframes pane-out { to { opacity: 0; } }
+@keyframes card-out { to { transform: translateY(100%); } }
+@keyframes full-out { to { opacity: 0; transform: translateY(24px); } }
+.pane.closing { animation: pane-out .25s cubic-bezier(.65,0,.35,1) forwards; }
+.pane.closing .pane-card { animation: card-out .25s cubic-bezier(.65,0,.35,1) forwards; }
+.pane.full.closing { animation: full-out .22s cubic-bezier(.65,0,.35,1) forwards; }
+@media (prefers-reduced-motion: reduce) { .pane, .pane .pane-card { animation: none !important; } }
+
+@media (max-width: 959px) {
+  .cats { gap: 8px; }
+  .cat { width: 68px; height: 64px; gap: 3px; border-radius: 14px; }
+  .cat img { width: 30px; height: 30px; }
+  .cat .lbl { font-size: 12px; }
+  .filters { top: calc(max(12px, env(safe-area-inset-top)) + 70px); }
+  .leaflet-top.leaflet-right { top: calc(max(12px, env(safe-area-inset-top)) + 146px); }
+  /* map credit: hidden behind the "i" just above the list */
+  .leaflet-control-attribution { display: none; }
+  .credit-i { display: grid; place-items: center; position: fixed; left: 8px; top: calc(var(--sheet-top) + var(--y) - 50px); z-index: 19; width: 44px; height: 44px; border: 0; background: none; padding: 0; font: 700 13px/1 Satoshi, system-ui, sans-serif; color: var(--muted); transition: top .28s cubic-bezier(.2,.8,.2,1), opacity .2s; }
+  .credit-i::before { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: rgb(255 255 255 / .92); box-shadow: 0 1px 3px rgb(0 0 0 / .2); z-index: -1; }
+  body.credits .leaflet-control-attribution { display: block; position: fixed; left: 52px; right: 12px; top: calc(var(--sheet-top) + var(--y) - 44px); margin: 0 !important; border-radius: 8px; padding: 6px 8px; }
+  body:not([data-view="explore"]) .credit-i, body.sheet-full .credit-i, .sheet.dragging ~ .credit-i { display: none; }
+  /* list pulled all the way up: it covers the map and the search sits on it */
+  body[data-view="explore"] .sheet { border-top: 0; box-shadow: 0 -4px 16px rgb(0 0 0 / .08); transition: transform .35s cubic-bezier(.65,0,.35,1), border-radius .35s; }
+  body[data-view="explore"] .sheet.dragging { transition: none; }
+  body[data-view="explore"] .grab { transition: padding-top .35s cubic-bezier(.65,0,.35,1); }
+  body.sheet-full .sheet { border-radius: 0; box-shadow: none; }
+  body.sheet-full .grab { padding-top: var(--head-h); }
+  .top::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: var(--head-h); background: var(--paper); border-bottom: 1px solid var(--line); opacity: 0; transform: translateY(-8px); transition: opacity .3s, transform .35s cubic-bezier(.65,0,.35,1); pointer-events: none; z-index: -1; }
+  body.sheet-full .top::before { opacity: 1; transform: none; transition-delay: .08s; }
+  .mpill, .cat { transition: box-shadow .3s, border-color .3s; }
+  body.sheet-full .mpill { box-shadow: none; background: var(--field); }
+  body.sheet-full .cat:not([aria-pressed="true"]) { box-shadow: none; border-color: var(--line); }
+}
+
+/* Truck page: one type scale. 24 name · 17 headings · 15 text · 13 details · 11 labels; weights 500 and 700. */
+.detail { font-size: 15px; font-weight: 500; }
+.detail .d-title h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+.detail h2, .detail .card .place, .detail .d-section h2 { font-size: 17px; font-weight: 700; letter-spacing: 0; }
+.detail .rating b, .detail .stop b, .detail .pick-name, .detail .btn, .detail .info > div, .detail .more, .detail .about { font-size: 15px; }
+.detail .d-title .cuisine, .detail .rating, .detail .card .addr, .detail .stop .where, .detail .fact, .detail .btn.small,
+.detail .card .src, .detail .g-credit, .detail .d-section h2 .count, .detail .muted:not(.caps), .detail .why { font-size: 13px; }
+.detail .caps, .detail .info dt, .detail .d-title .status, .detail .tag.special { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.detail .btn.small { height: 44px; }
+.detail .fact { height: 36px; }
+.detail .where-now .addr, .detail .menu-item .mi-name, .detail .menu-item .price { font-size: 15px; }
+.detail .src, .detail .src a { font-size: 13px; }

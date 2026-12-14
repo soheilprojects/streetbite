@@ -63,3 +63,7 @@ See `docs/PRD.md` for phased status. Top gaps: schedule coverage (only 9 of 53 t
 - Map: trucks at one spot (same 4-decimal lat/lon) become one pin: the next truck, with day chips under it for the others (including later stops of other trucks there that fit the time filter). Tapping a chip opens swipeable preview cards (small photo carousel with dots); the chip highlight follows the card. Soft radial blur behind the spot. Cluster bubbles count trucks, not markers.
 - Key code: app.js drawMap/spotHtml/openSpot/markChip, renderWhere/lookIn/renderSearch, WHEN_OPTS/setWhen; styles.css end of file (phone media query).
 - Open: 6 bot-blocking truck sites (Tavily fallback?) still unanswered.
+
+## Round 8 (Dec 14, 2026): mobile polish
+- Done: duplicate stops from two sources merged (same spot, within 1h). Bigger food tiles (68x64); map credit behind a small "i" above the list; "More here this week" over the day chips; menus slide in/out (closing waits for its own animationend); list pulled up covers the map with the search/tiles on a white band; middle stop shows 2 trucks; 80px row photos; 44px tap targets; truck page on one type scale (24/17/15/13/11, weights 500/700) at the end of styles.css.
+- Not done: the two lines inside the search pill are 30px tall each (can't reach 44px stacked in a 60px pill).
