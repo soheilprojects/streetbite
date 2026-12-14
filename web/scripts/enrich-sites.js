@@ -83,13 +83,21 @@ for (const t of Object.values(db.trucks)) {
   // Menu and price: only when we don't have a real menu yet.
   let menuNote = "";
   const menuPages = menuLinks.filter((u) => pages.get(u));
-  if ((t.menu || []).length < 5 && menuPages.length) {
+  // Claude must be able to download each image, so keep only URLs that really serve an image.
+  const isImage = (u) => fetch(u, UA).then((r) => r.ok && /^image\/(jpeg|png|webp|gif)/.test(r.headers.get("content-type") || "")).catch(() => false);
+  const menuCandidates = [...new Set([
+    ...(t.photos || []).filter((p) => p.kind === "menu").map((p) => p.url),
+    ...menuPages.flatMap((u) => imgTags(pages.get(u), u).filter((i) => !i.small && !SKIP.test(i.src) && IMG.test(i.src)).map((i) => fullSize(i.src))),
+  ])].slice(0, 12);
+  const menuPics = [];
+  for (const u of menuCandidates) if (menuPics.length < 6 && await isImage(u)) menuPics.push(u);
+  if ((t.menu || []).length < 5 && (menuPages.length || menuPics.length)) {
     const text = menuPages.map((u) => `--- ${u} ---\n${toText(pages.get(u))}`).join("\n\n").slice(0, 40000);
     const imgs = menuPages.flatMap((u) => imgTags(pages.get(u), u).map((i) => `${fullSize(i.src)} ${i.alt}`));
-    const read = await extractMenu({ name: t.name, text, imageUrls: imgs }).catch(() => null);
+    const read = await extractMenu({ name: t.name, text, imageUrls: imgs, images: menuPics }).catch((e) => (console.log(`  menu read failed: ${e.message}`), null));
     if (read?.menu?.length >= 3) {
       t.menu = read.menu.map((m) => ({ ...m, image: m.image ? fullSize(m.image) : "" }));
-      t.sources = [...(t.sources || []).filter((s) => s.field !== "menu"), { src: "Menu page", field: "menu", url: menuPages[0], when: now }];
+      t.sources = [...(t.sources || []).filter((s) => s.field !== "menu"), { src: "Menu page", field: "menu", url: menuPages[0] || t.website, when: now }];
       menuNote = `, menu ${t.menu.length} items`;
     }
     if (read?.priceRange && !t.priceRange) { t.priceRange = read.priceRange; menuNote += `, price ${t.priceRange}`; }

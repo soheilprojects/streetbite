@@ -156,7 +156,7 @@ const MenuRead = z.object({
 });
 
 /** Menu items and price range from a truck's menu pages. */
-export async function extractMenu({ name, text, imageUrls = [] }) {
+export async function extractMenu({ name, text, imageUrls = [], images = [] }) {
   const prompt = `Below is text from the menu pages of ${name}, a Seattle-area food truck or its restaurant.
 List the menu items with prices exactly as written. Leave fields empty when the page doesn't say.
 Image URLs on these pages (use one for an item's image only if its file name or alt text clearly names that item):
@@ -164,7 +164,9 @@ ${imageUrls.slice(0, 40).join("\n") || "(none)"}
 
 PAGE TEXT:
 ${text}`;
-  return parse([{ type: "text", text: prompt }], MenuRead, 12000);
+  // Many trucks post their menu as a picture (a board or flyer): Claude reads those images directly.
+  const pics = images.slice(0, 6).flatMap((url, i) => [{ type: "text", text: `Menu image ${i + 1}:` }, { type: "image", source: { type: "url", url } }]);
+  return parse([...pics, { type: "text", text: prompt + (pics.length ? "\n\nAlso read the menu items and prices shown in the images above." : "") }], MenuRead, 12000);
 }
 
 const RatingPick = z.object({

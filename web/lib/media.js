@@ -31,13 +31,17 @@ export function imgTags(html, baseUrl) {
     let src = attr("data-src") || attr("data-image") || attr("src");
     const srcset = attr("srcset") || attr("data-srcset");
     if (srcset) {
-      const best = srcset.split(",").map((s) => s.trim().split(/\s+/)).sort((a, b) => parseInt(b[1] || 0) - parseInt(a[1] || 0))[0];
+      const best = srcset.split(/,\s+(?=(?:https?:)?\/)/).map((s) => s.trim().split(/\s+/)).sort((a, b) => parseInt(b[1] || 0) - parseInt(a[1] || 0))[0];
       if (best?.[0]) src = best[0];
     }
     if (!src) continue;
     try { src = new URL(src.replace(/&amp;/g, "&"), baseUrl).href; } catch { continue; }
     const w = parseInt(attr("width") || "0", 10);
     out.push({ src, alt: decode(attr("alt")), small: w > 0 && w < 120 });
+  }
+  // Site builders (Weebly, Wix) often put the hero food photo in a CSS background.
+  for (const m of String(html || "").matchAll(/background-image:\s*url\((?:&quot;|["'])?([^"')&]+)/gi)) {
+    try { out.push({ src: new URL(m[1], baseUrl).href, alt: "", small: false }); } catch {}
   }
   return out;
 }

@@ -184,7 +184,7 @@ function renderFilters() {
     if (state.sub === "now") sub += `<label class="until"><span class="sr-only">Open until</span><select id="until"><option value="0">Open until any time</option>${[15, 18, 20, 22].map((h) => `<option value="${h}"${state.until === h ? " selected" : ""}>Open till ${t12(new Date().setHours(h, 0, 0, 0))} or later</option>`).join("")}</select></label>`;
   } else if (state.when === "week") {
     sub = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return d; })
-      .map((d, i) => chip(d.toDateString(), i === 0 ? "Today" : i === 1 ? "Tomorrow" : `${DAYS[d.getDay()]} ${d.getDate()}`, all.filter((t) => stopDays(t).includes(d.toDateString())).length)).join("");
+      .map((d, i) => chip(d.toDateString(), i === 0 ? "Today" : i === 1 ? "Tomorrow" : DAYS[d.getDay()], all.filter((t) => stopDays(t).includes(d.toDateString())).length)).join("");
   }
   $("#sub").innerHTML = sub;
   $("#sub").hidden = !sub;
@@ -297,8 +297,18 @@ function emptyBox(img, title, body, actions = "") {
 }
 
 // ---------- views ----------
+// List sections: Open now, Later today, Tomorrow, then weekdays, so it's clear when each truck is out.
+const FULL_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+function groupOf(t) {
+  if (t.open) return [0, "Open now"];
+  if (t.laterToday) return [1, "Later today"];
+  if (!t.next) return [10, "No schedule posted yet"];
+  const d = Math.round((new Date(t.next.t0).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+  return d <= 1 ? [2, "Tomorrow"] : d < 7 ? [d + 1, FULL_DAYS[new Date(t.next.t0).getDay()]] : [9, "Later"];
+}
+
 function renderExplore(all) {
-  const list = all.filter(fits).sort(byRank);
+  const list = all.filter(fits).sort((a, b) => groupOf(a)[0] - groupOf(b)[0] || byRank(a, b));
   const cat = CATS.find((c) => c[0] === state.cat);
   const n = list.length;
   const noun = state.cat === "all" ? (n === 1 ? "truck" : "trucks") : `${cat[1].replace(/es$|s$/, "")} ${n === 1 ? "truck" : "trucks"}`;
@@ -308,7 +318,14 @@ function renderExplore(all) {
   const latest = state.trucks.map((t) => t.updatedAt).filter(Boolean).sort().pop();
   $("#checked").textContent = latest ? `Checked ${ago(latest)}` : "";
 
-  let html = list.map((t) => row(t, { rich: t.open || t.laterToday })).join("");
+  const sections = new Set(list.map((t) => groupOf(t)[1]));
+  let html = "", last = "";
+  for (const t of list) {
+    const g = groupOf(t)[1];
+    if (sections.size > 1 && g !== last) html += `<h3 class="list-sec">${g}</h3>`;
+    last = g;
+    html += row(t, { rich: t.open || t.laterToday });
+  }
   if (!n) {
     const q = state.q.trim();
     if (!state.trucks.length) html = emptyBox("truck", "Couldn't load trucks", "Check your connection, then try again.", `<button class="btn small" onclick="location.reload()">Try again</button>`);
@@ -491,7 +508,7 @@ function renderDetail(t) {
       <button type="button" data-close aria-label="Close">${icon(desktop.matches ? "back" : "x")}</button>
       <button type="button" class="save" data-save="${esc(t.id)}" aria-pressed="${saved}" aria-label="${saved ? "Unsave" : "Save"} ${esc(t.name)}">${icon("save")}</button>
     </div>
-    ${photos.length ? `<div class="gallery${photos.length < 3 ? " few" : ""}">${photos.map((p) => `<img src="${esc(p.url)}" alt="${esc(p.caption && p.caption.length > 3 && !/^https?:|\.(jpe?g|png|webp)/i.test(p.caption) ? p.caption : `Photo from ${t.name}`)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`).join("")}</div>`
+    ${photos.length ? `<div class="gallery${photos.length < 3 ? " few" : ""}">${photos.map((p) => `<img src="${esc(p.url)}" alt="${esc(p.caption && p.caption.length > 3 && !/^https?:|\.(jpe?g|png|webp)/i.test(p.caption) ? p.caption : `Photo from ${t.name}`)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`).join("")}</div>${photos.some((p) => / on Google$/.test(p.caption || "")) ? `<p class="g-credit">Some photos from Google${(() => { const by = [...new Set(photos.filter((p) => / on Google$/.test(p.caption || "")).map((p) => (p.caption || "").match(/^Photo by (.+) on Google$/)?.[1]).filter(Boolean))]; return by.length ? `, by ${esc(by.join(", "))}` : ""; })()}</p>` : ""}`
       : `<div class="d-hero-icon"><img src="${catIcon(t.cat[2])}" alt=""></div>`}
     <div class="d-body">
       <div class="d-title">
