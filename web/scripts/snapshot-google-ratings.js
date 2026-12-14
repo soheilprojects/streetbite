@@ -5,7 +5,7 @@ import { googleEnabled } from "../lib/google.js";
 
 if (!googleEnabled()) throw new Error("GOOGLE_PLACES_API_KEY is not set");
 let ok = 0, failed = 0;
-for (const t of Object.values(db.trucks).filter((t) => t.googlePlaceId)) {
+for (const t of Object.values(db.trucks).filter((t) => t.googlePlaceId && !(process.argv.includes("--missing") && /google/i.test(t.ratingSource || "")))) {
   const r = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(t.googlePlaceId)}`, {
     headers: { "X-Goog-Api-Key": process.env.GOOGLE_PLACES_API_KEY, "X-Goog-FieldMask": "rating,userRatingCount,googleMapsUri" },
   });

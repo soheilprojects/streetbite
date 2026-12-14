@@ -13,7 +13,14 @@ async function call(url, fieldMask, init = {}) {
 }
 
 /** Names match if one contains the other once "food truck", punctuation etc. are stripped. */
-export const sameName = (a, b) => { const x = norm(a), y = norm(b); return Boolean(x && y && (x.includes(y) || y.includes(x))); };
+// Or if every word of the shorter name is in the longer one ("Vandalz Taqueria" ~ "Vandalz Seattle Taqueria").
+export const sameName = (a, b) => {
+  const x = norm(a), y = norm(b);
+  if (!x || !y) return false;
+  if (x.includes(y) || y.includes(x)) return true;
+  const [short, long] = [x.split(" "), y.split(" ")].sort((p, q) => p.length - q.length);
+  return short.length >= 2 && short.every((w) => long.includes(w));
+};
 
 /** Text Search (Pro: id + name, 5,000 free a month; a different quota from Place Details). */
 export async function findPlaceId(name) {
@@ -21,7 +28,7 @@ export async function findPlaceId(name) {
   for (const q of [`${short} food truck Seattle`, `${short} Seattle`]) {
     const res = await call(`${API}/places:searchText`, "places.id,places.displayName", {
       method: "POST",
-      body: JSON.stringify({ textQuery: q, pageSize: 5, locationBias: { circle: { center: { latitude: 47.61, longitude: -122.33 }, radius: 50000 } } }),
+      body: JSON.stringify({ textQuery: q, pageSize: 5, includePureServiceAreaBusinesses: true, locationBias: { circle: { center: { latitude: 47.61, longitude: -122.33 }, radius: 50000 } } }),
     });
     const hit = (res.places || []).find((p) => sameName(p.displayName?.text, short));
     if (hit) return hit.id;

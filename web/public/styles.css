@@ -369,3 +369,10 @@ input { caret-color: var(--tomato); }
 .list-sec { margin: 18px 0 2px; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .list-sec:first-child { margin-top: 4px; }
 .subfilters { padding-bottom: 10px; }
+/* Truck page: location blocks are a heading with the address under it. */
+.where-now { flex-direction: column; gap: 3px; margin-top: 18px; }
+.where-now h2 { margin: 0 0 2px; display: flex; align-items: center; flex-wrap: wrap; }
+.where-now + .stops { margin-top: 8px; }
+/* Floating tooltip (see app.js): never clipped by scrolling panels. */
+.tip::after { display: none; }
+.tipbox { position: fixed; z-index: 2000; max-width: min(260px, calc(100vw - 16px)); padding: 8px 10px; border-radius: 10px; background: var(--ink); color: #fff; font: 400 12px/1.4 "Satoshi", system-ui, sans-serif; pointer-events: none; box-shadow: 0 4px 16px rgb(0 0 0 / .18); }

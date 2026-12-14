@@ -128,7 +128,7 @@ function seenLine(t, s) {
   if (!s) return "";
   const name = /calendar/i.test(s.source) ? "Google Calendar" : /website|text/i.test(s.source) ? "their website" : s.source || "their website";
   const checked = (t.sources || []).filter((x) => x.src === s.source || /stops/i.test(x.field)).map((x) => x.when).sort().pop() || t.updatedAt;
-  return `Seen on ${name}${checked ? ` · ${ago(checked)}` : ""}`;
+  return checked ? `Last verified ${ago(checked)}` : `From ${name}`;
 }
 
 // Food photos first: logos, banners and storefronts sink; dish words and menu items rise.
@@ -335,8 +335,6 @@ function renderExplore(all) {
       html = emptyBox(cat[2], `No ${state.cat === "all" ? "trucks" : cat[1].toLowerCase()}${whenText}`, "Only some trucks post schedules we can read, so quiet times look emptier than they are.", `<button class="btn small" data-when="${next[0]}">See ${next[1]}</button>`);
     } else html = emptyBox(cat[2], `No ${cat[1].toLowerCase()} trucks yet`, "We haven't found one in Seattle. Try another food type.", `<button class="btn small" data-cat="all">Show all trucks</button>`);
   }
-  const noSched = state.when !== "all" ? all.filter((t) => !t.week && inCat(t, cat)).length : 0;
-  if (noSched) html += `<p class="more">${noSched} more ${noSched === 1 ? "truck hasn't" : "trucks haven't"} posted a schedule we can read yet. <button class="btn small" data-when="all">Show all</button></p>`;
   $("#list").innerHTML = html;
   drawMap(list);
 }
@@ -448,7 +446,14 @@ function menuRow(m) {
     <span class="mi-name">${esc(m.item)}${m.popular ? `<span class="tag pop" title="Popular: ${esc((m.popularFrom || "Their website").toLowerCase())}">POPULAR</span>` : ""}${m.vegan ? '<span class="tag">V</span>' : ""}${m.glutenFree ? '<span class="tag">GF</span>' : ""}</span><span class="price">${esc(money(m.price))}</span></div>`;
 }
 // One line on when: "Open now 12PM–9PM", "Today 5PM–9PM" or "Sat Dec 19 11AM–3PM".
-const PRICE_NOTE = { $: "under $12 a dish", $$: "$12 to $20 a dish", $$$: "over $20 a dish" };
+const PRICE_NOTE = { $: "Under $12 a dish", $$: "$12–$20 a dish", $$$: "Over $20 a dish" };
+// The menu's own range ("$5–$16") when it lists prices, else the typical price band.
+function priceText(t) {
+  const nums = (t.menu || []).map((m) => parseFloat(String(m.price).replace(/[^\d.]/g, ""))).filter((n) => n >= 3 && n < 80); // skip drinks and add-ons
+  const fmt = (n) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+  if (nums.length >= 3) { const lo = Math.min(...nums), hi = Math.max(...nums); return lo === hi ? fmt(lo) : `${fmt(lo)}–${fmt(hi)}`; }
+  return PRICE_NOTE[priceOf(t)] || "";
+}
 function whenHtml(t) {
   const s = t.cur || t.next;
   if (!s) return '<span class="muted">No upcoming stops posted</span>';
@@ -456,34 +461,48 @@ function whenHtml(t) {
   return t.cur ? `<b class="open-now">Open now</b> ${hrs}` : `<b>${dateLabel(s.t0)}</b> ${hrs}`;
 }
 // Where, said once: the address when the place name is just the street, and why a venue shows up.
-function whereHtml(t, s) {
-  const venue = (s.source && s.source === s.place) || /brew|taproom|hop shop|\bpub\b|public house|tavern|cider|beer|ale ?house|\bbar\b/i.test(s.place);
+const VENUE = /brew|taproom|hop shop|\bpub\b|public house|tavern|cider|beer|ale ?house|\bbar\b/i;
+const VENUE_TIP = "Breweries and bars host food trucks so their guests can eat. Order from the truck and eat inside.";
+const tip = (text) => `<button type="button" class="tip" aria-label="${esc(text)}" data-tip="${esc(text)}">i</button>`;
+// Heading (with a tip for brewery stops), the address once, and a note when there is no address.
+// "Saleh's, 2401 NW 80th St" under a "Saleh's" heading reads twice; drop the repeated name.
+const stripPlace = (s) => (s.address.toLowerCase().startsWith(`${s.place.toLowerCase()}, `) ? s.address.slice(s.place.length + 2) : s.address);
+function placeLines(s, title) {
+  const venue = (s.source && s.source === s.place) || VENUE.test(s.place);
   const sameAddr = !s.address || s.address === s.place || s.address.toLowerCase().startsWith(s.place.toLowerCase());
-  const main = sameAddr && s.address ? s.address : s.place;
-  return `<div class="where-now">${icon("pin")}<div>
-    <b>${esc(main)}</b>${!sameAddr ? `<span class="addr">${esc(s.address)}</span>` : ""}
-    ${s.lat == null ? '<span class="why">Location TBA: the truck hasn\'t posted an address for this stop, so it isn\'t on the map yet.</span>' : ""}
-    ${venue ? `<span class="why">${esc(t.name)} is parked at ${esc(s.place)} that day. Breweries and bars like this host food trucks so their guests can eat; you can order from the truck and eat inside.</span>` : ""}
-    <span class="src">${esc(seenLine(t, s))}${t.dist != null ? ` · ${fmtMi(t.dist)} mi away` : ""}${safeUrl(s.sourceUrl) && !/\.ics/i.test(s.sourceUrl) ? ` · <a href="${esc(s.sourceUrl)}" target="_blank" rel="noopener">check it</a>` : ""}</span>
-  </div></div>`;
+  return `<h2>${title}${venue ? tip(VENUE_TIP) : ""}</h2>
+    ${s.address ? `<span class="addr">${esc(/^Usual/.test(title) ? (sameAddr ? s.address : `${s.place}, ${s.address}`) : stripPlace(s))}</span>` : ""}
+    ${s.lat == null ? '<span class="why">Location TBA: the truck hasn\'t posted an address for this stop, so it isn\'t on the map yet.</span>' : ""}`;
 }
-// Later stops, date and time first. "Usually at" only when some stop is somewhere else.
-function stopsHtml(t, stops) {
+const stopRows = (list, withPlace) => list.map((s, i) => (i === 6 ? `<details class="more-stops"><summary class="btn small">Show ${list.length - 6} more</summary>` : "")
+  + `<div class="stop"><b>${dateLabel(s.t0)} · ${t12(s.t0)}–${t12(s.t1)}</b>${withPlace ? `<span class="where">${esc(s.place)}</span>` : ""}</div>`).join("") + (list.length > 6 ? "</details>" : "");
+
+/** Where the truck is: its current or next stop, its usual spot with dates, and special stops elsewhere. */
+function placesHtml(t, stops, mini) {
   const first = t.cur || t.next;
   const spot = (s) => (s.lat != null ? spotKey(s) : s.place);
-  // Two sources can post the same visit with different hours; show it once, as in the line above.
-  const rest = stops.filter((s) => s !== first && !(spot(s) === spot(first) && s.t0 < first.t1 && s.t1 > first.t0));
-  if (!rest.length) return "";
+  // Two sources can post the same visit with different hours; keep the first.
+  const all = stops.filter((s, i) => !stops.slice(0, i).some((o) => spot(o) === spot(s) && s.t0 < o.t1 && s.t1 > o.t0));
   const count = {};
-  for (const s of stops) count[spot(s)] = (count[spot(s)] || 0) + 1;
+  for (const s of all) count[spot(s)] = (count[spot(s)] || 0) + 1;
   const [usualKey, n] = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
-  const usual = stops.find((s) => spot(s) === usualKey).place;
-  const elsewhere = stops.some((s) => spot(s) !== usualKey);
-  const row = (s) => `<div class="stop"><b>${dateLabel(s.t0)} · ${t12(s.t0)}–${t12(s.t1)}</b>${elsewhere && spot(s) !== usualKey ? `<span class="where">${n >= 2 ? '<span class="tag special">Special stop</span>' : ""}${esc(s.place)}</span>` : ""}</div>`;
-  const list = rest.map((s, i) => (i === 6 ? `<details class="more-stops"><summary class="btn small">Show ${rest.length - 6} more</summary>` : "") + row(s)).join("") + (rest.length > 6 ? "</details>" : "");
-  const head = !elsewhere ? `<p class="more">All at ${esc(usual)}. No other locations posted.</p>`
-    : n >= 2 ? `<p class="more">Usually at <b>${esc(usual)}</b>. Stops marked special are somewhere else.</p>` : "";
-  return `${head}<div class="stops">${list}</div>`;
+  const hasUsual = n >= 2;
+  const atUsual = (s) => hasUsual && spot(s) === usualKey;
+  const verified = `<span class="src">${esc(seenLine(t, first))}${t.dist != null ? ` · ${fmtMi(t.dist)} mi away` : ""}${safeUrl(first.sourceUrl) && !/\.ics/i.test(first.sourceUrl) ? ` · <a href="${esc(first.sourceUrl)}" target="_blank" rel="noopener">check it</a>` : ""}</span>`;
+  const routeBtn = desktop.matches && routeSpots(t) > 1 ? `<button class="btn small" type="button" data-route aria-pressed="${state.route}">${state.route ? "Hide on map" : "Show on map"}</button>` : "";
+  let html = "";
+  if (!atUsual(first)) {
+    html += `<div class="where-now">${placeLines(first, `${t.cur ? "Currently parked at" : "Next stop:"} ${esc(first.place)}`)}${verified}</div>${mini}`;
+  }
+  if (hasUsual) {
+    const u = all.find(atUsual);
+    html += `<div class="d-section where-now">${placeLines(u, "Usual location")}${atUsual(first) ? verified : ""}</div>${atUsual(first) ? mini : ""}
+      <div class="stops">${stopRows(all.filter(atUsual), false)}</div>`;
+  }
+  const others = all.filter((s) => !atUsual(s) && s !== first);
+  if (others.length) html += `<div class="d-section"><div class="sec-head"><h2>${hasUsual ? "Special stops" : "Upcoming stops"}</h2>${routeBtn}</div><div class="stops">${stopRows(others, true)}</div></div>`;
+  else if (hasUsual) html += '<p class="more">No other stops posted.</p>';
+  return html;
 }
 function renderDetail(t) {
   const el = $("#detail");
@@ -496,7 +515,7 @@ function renderDetail(t) {
   const stops = [...(t.cur ? [t.cur] : []), ...t.upcoming].slice(0, 14);
   const menu = t.menu || [];
   const vegan = t.vegan || menu.some((m) => m.vegan), gf = t.glutenFree || menu.some((m) => m.glutenFree);
-  const picks = [...menu].filter((m) => m.popular || safeUrl(m.image)).sort((a, b) => Number(Boolean(b.popular)) - Number(Boolean(a.popular)) || Number(Boolean(safeUrl(b.image))) - Number(Boolean(safeUrl(a.image)))).slice(0, 6);
+  const picks = [...menu].filter((m) => m.popular || safeUrl(m.image)).sort((a, b) => Number(Boolean(safeUrl(b.image))) - Number(Boolean(safeUrl(a.image))) || Number(Boolean(b.popular)) - Number(Boolean(a.popular))).slice(0, 6);
   const sections = [...new Set(menu.map((m) => m.section || ""))];
   const links = [
     ["Instagram", t.socials?.instagram, "instagram"], ["Facebook", t.socials?.facebook, "facebook"], ["Yelp", t.socials?.yelp, "yelp"],
@@ -517,7 +536,7 @@ function renderDetail(t) {
         ${t.rating ? `<a class="rating" href="${esc(safeUrl(t.ratingSource) || "#")}" target="_blank" rel="noopener">${stars(t.rating)}<b>${t.rating.toFixed(1)}</b><span>${t.reviews ?? "?"} reviews on ${ratingFrom(t.ratingSource)}</span></a>` : ""}
         <div class="when-now">${whenHtml(t)}</div>
         <div class="facts">
-          ${priceOf(t) ? `<span class="fact"><span class="caps muted">Price</span>${priceOf(t)} <span class="muted">${PRICE_NOTE[priceOf(t)]}</span></span>` : ""}
+          ${priceText(t) ? `<span class="fact"><span class="caps muted">Price</span>${esc(priceText(t))}</span>` : ""}
           ${vegan ? '<span class="fact diet">Vegan options</span>' : ""}
           ${gf ? '<span class="fact diet">Gluten-free options</span>' : ""}
         </div>
@@ -527,10 +546,9 @@ function renderDetail(t) {
         ${safeUrl(t.website) ? `<a class="btn" href="${esc(t.website)}" target="_blank" rel="noopener">${icon("globe")}Website</a>` : ""}
         ${t.phone ? `<a class="btn" href="tel:${esc(t.phone.replace(/[^\d+]/g, ""))}">${icon("phone")}Call</a>` : ""}
       </div>
-      ${target ? whereHtml(t, target) + (target.lat != null && !desktop.matches ? `<a class="mini" href="${esc(dirUrl)}" target="_blank" rel="noopener" aria-label="Directions to ${esc(target.place)}"><div id="mini"></div></a>` : "")
+      ${target ? placesHtml(t, stops, target.lat != null && !desktop.matches ? `<a class="mini" href="${esc(dirUrl)}" target="_blank" rel="noopener" aria-label="Directions to ${esc(target.place)}"><div id="mini"></div></a>` : "")
       : `<div class="card empty-card"><span class="place">No upcoming stops posted</span><span class="addr">${esc(t.name)} hasn't shared a schedule we can read. Their ${links.length ? links.map(([n]) => n).slice(0, 2).join(" or ") : "website"} usually says where they'll be.</span></div>`}
-      ${stopsHtml(t, stops) ? `<div class="d-section"><div class="sec-head"><h2>Coming up</h2>${desktop.matches && routeSpots(t) > 1 ? `<button class="btn small" type="button" data-route aria-pressed="${state.route}">${state.route ? "Hide on map" : "Show on map"}</button>` : ""}</div>${stopsHtml(t, stops)}</div>` : ""}
-      ${picks.length ? `<div class="d-section"><h2>${picks.some((m) => m.popular) ? `Popular${popNote(menu) ? `<button type="button" class="tip" aria-label="${esc(popNote(menu))}" data-tip="${esc(popNote(menu))}">i</button>` : ""}` : "Highlights"}</h2><div class="picks">${picks.map((m) => `
+      ${picks.length ? `<div class="d-section"><h2>${picks.some((m) => m.popular) ? `Popular${popNote(menu) ? tip(popNote(menu)) : ""}` : "Highlights"}</h2><div class="picks">${picks.map((m) => `
         <div class="pick">${safeUrl(m.image) ? `<img src="${esc(m.image)}" alt="${esc(m.item)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'pick-ph'}))">` : `<span class="pick-ph"><img src="${catIcon(t.cat[2])}" alt=""></span>`}<span class="pick-name">${esc(m.item)}</span><span class="caps">${esc(money(m.price)) || "&nbsp;"}</span></div>`).join("")}</div></div>` : ""}
       ${menu.length ? `<div class="d-section"><h2>Menu <span class="count">${menu.length} items</span></h2>${(() => {
         const block = (items) => sections.map((sec) => { const rows = items.filter((m) => (m.section || "") === sec); return rows.length ? `${sec && sections.length > 1 ? `<div class="caps menu-sec">${esc(sec)}</div>` : ""}${rows.map(menuRow).join("")}` : ""; }).join("");
@@ -545,7 +563,7 @@ function renderDetail(t) {
         ].filter(Boolean);
         if (c.offered && !contact.length && t.email) contact.push(`<a class="btn small" href="mailto:${esc(t.email)}">${icon("mail")}${esc(t.email)}</a>`);
         return `<div class="d-section"><h2>Good to know</h2><dl class="info">
-          ${priceOf(t) ? "" : '<div><dt>Price</dt><dd><span class="muted">Not listed</span></dd></div>'}
+          ${priceText(t) ? "" : '<div><dt>Price</dt><dd><span class="muted">Not listed</span></dd></div>'}
           <div><dt>Diet</dt><dd>${[vegan && "Vegan options", gf && "Gluten-free options"].filter(Boolean).join(" · ") || '<span class="muted">No vegan or gluten-free options listed</span>'}</dd></div>
           <div><dt>Payment</dt><dd>${(t.payments || []).length ? esc(t.payments.join(", ")) : '<span class="muted">Not listed</span>'}</dd></div>
           <div><dt>Catering</dt><dd>${c.offered ? `Yes, they cater and book events${contact.length ? `<span class="links">${contact.join("")}</span>` : ""}` : '<span class="muted">Not listed</span>'}</dd></div>
@@ -772,3 +790,21 @@ state.trucks = await fetch("/api/trucks").then((r) => r.json()).catch(() => []);
 renderFilters();
 route();
 setInterval(render, 60_000); // keep "open now" honest
+
+// Tooltips render in one floating box on <body>, so scrolling panels never clip them.
+const tipBox = Object.assign(document.createElement("div"), { className: "tipbox", hidden: true });
+tipBox.setAttribute("role", "tooltip");
+document.body.append(tipBox);
+function showTip(b) {
+  tipBox.textContent = b.dataset.tip;
+  tipBox.hidden = false;
+  const r = b.getBoundingClientRect(), w = tipBox.offsetWidth, h = tipBox.offsetHeight;
+  tipBox.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
+  tipBox.style.top = `${r.top - h - 8 < 8 ? r.bottom + 8 : r.top - h - 8}px`;
+}
+const tipAt = (e) => e.target.closest?.(".tip");
+document.addEventListener("mouseover", (e) => (tipAt(e) ? showTip(tipAt(e)) : (tipBox.hidden = true)));
+document.addEventListener("focusin", (e) => tipAt(e) && showTip(tipAt(e)));
+document.addEventListener("focusout", () => (tipBox.hidden = true));
+document.addEventListener("click", (e) => { if (tipAt(e)) { e.preventDefault(); showTip(tipAt(e)); } }, true);
+addEventListener("scroll", () => (tipBox.hidden = true), true);
