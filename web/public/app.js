@@ -107,7 +107,9 @@ const fmtMi = (d) => (d == null ? "" : d < 10 ? d.toFixed(1) : Math.round(d) + "
 function decorate(t) {
   const now = Date.now(), today = new Date();
   // A bare "Street Location" says nothing; the address does.
-  const stops = (t.stops || []).map((s) => ({ ...s, place: /^(street )?location$/i.test(s.place) && s.address ? s.address : s.place, t0: Date.parse(s.start), t1: s.end ? Date.parse(s.end) : Date.parse(s.start) + 3 * 3600e3 }));
+  const all = (t.stops || []).map((s) => ({ ...s, place: /^(street )?location$/i.test(s.place) && s.address ? s.address : s.place, t0: Date.parse(s.start), t1: s.end ? Date.parse(s.end) : Date.parse(s.start) + 3 * 3600e3 })).sort((a, b) => a.t0 - b.t0);
+  // One visit can come from two sources (its calendar and the venue's site), sometimes an hour apart: keep the first.
+  const stops = all.filter((s, i) => !all.slice(0, i).some((p) => s.t0 - p.t0 <= 3600e3 && p.lat != null && p.lat === s.lat && p.lon === s.lon));
   const cur = stops.find((s) => s.t0 <= now && now <= s.t1) || null;
   const upcoming = stops.filter((s) => s.t0 > now);
   const next = upcoming[0] || null;
