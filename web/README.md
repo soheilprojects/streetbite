@@ -42,3 +42,10 @@ npm run seed -- --discover                   # Tavily search, then ingest what i
 - `lib/tavily.js`, `lib/calendar.js`, `lib/claude.js`, `lib/geocode.js`, `lib/store.js`
 - Trucks, stops, menus, photos, sources and the geocode cache live in Neon Postgres (`DATABASE_URL` in `.env`, schema in `db/schema.sql`). `data/trucks.json` is the pre-Neon snapshot; `node scripts/migrate-to-neon.js` creates the tables and copies it in again. `node scripts/refresh-schedules.js` re-reads calendar feeds (free); GitHub Actions runs it every 5 days.
 - `public/`: the site
+
+## Google ratings (demo snapshot)
+
+Ratings shown on the site are a **static snapshot taken Dec 13, 2026** with `scripts/snapshot-google-ratings.js`, for the portfolio demo only.
+Google's terms don't allow storing ratings long-term, so before real use, replace them with live lookups:
+set `GOOGLE_LIVE=1` (enables `/api/google/:id`) and uncomment the `googleExtras` call in `public/app.js`.
+Only Google place IDs (`find-google-places.js`) may be stored permanently.

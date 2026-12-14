@@ -552,6 +552,27 @@ function renderDetail(t) {
     mini.setView([target.lat, target.lon], 15);
     setTimeout(() => mini?.invalidateSize(), 0);
   }
+  // Live Google lookups are off for the demo: ratings are a static snapshot (scripts/snapshot-google-ratings.js).
+  // if (t.googlePlaceId) googleExtras(t, el);
+}
+
+// Google's terms: rating and photos are fetched live, never stored, and shown with credit.
+async function googleExtras(t, el) {
+  const g = await fetch(`/api/google/${encodeURIComponent(t.id)}`).then((r) => r.json()).catch(() => ({}));
+  if (!el.querySelector(`[data-save="${CSS.escape(t.id)}"]`)) return; // user moved on
+  if (g.rating) {
+    el.querySelector(".d-title .rating")?.remove();
+    el.querySelector(".d-title .when-now").insertAdjacentHTML("beforebegin",
+      `<a class="rating" href="${esc(safeUrl(g.url) || "#")}" target="_blank" rel="noopener">${stars(g.rating)}<b>${g.rating.toFixed(1)}</b><span>${g.reviews ?? "?"} reviews on Google</span></a>`);
+  }
+  // The server only sends photos when the truck has no food photos of its own; put them first.
+  const spot = el.querySelector(".d-hero-icon") || el.querySelector(".gallery");
+  if (g.photos?.length && spot) {
+    const by = [...new Map(g.photos.flatMap((p) => p.by || []).map((a) => [a.name, a])).values()];
+    const own = spot.classList.contains("gallery") ? spot.innerHTML : "";
+    spot.outerHTML = `<div class="gallery${own ? "" : " few"}">${g.photos.map((p) => `<img src="${esc(p.url)}" alt="Photo of ${esc(t.name)} from Google" referrerpolicy="no-referrer" onerror="this.remove()">`).join("")}${own}</div>
+      <p class="g-credit">Photos from Google${by.length ? ` by ${by.map((a) => safeUrl(a.uri) ? `<a href="${esc(a.uri)}" target="_blank" rel="noopener">${esc(a.name)}</a>` : esc(a.name)).join(", ")}` : ""}</p>`;
+  }
 }
 
 // ---------- render ----------

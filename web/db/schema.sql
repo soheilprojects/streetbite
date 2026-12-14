@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS trucks (
   rating           numeric(2,1),
   review_count     integer,
   rating_source    text,
+  google_place_id  text,      -- the only Google field we may store
   submitted_by     text,
   created_at       timestamptz,
   updated_at       timestamptz

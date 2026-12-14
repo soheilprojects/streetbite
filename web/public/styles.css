@@ -361,3 +361,5 @@ input { caret-color: var(--tomato); }
 .mini { margin: 0; border-radius: 16px; border: 1px solid var(--line); }
 .legend .sw.later { background: #E7E5E0; }
 @media (max-width: 959px) { .legend { flex-direction: column; gap: 4px; font-size: 11px; padding: 6px 8px; } }
+.g-credit { margin: 6px 16px 0; font-size: 12px; color: var(--muted, #6b6b6b); }
+.g-credit a { color: inherit; }

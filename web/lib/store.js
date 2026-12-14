@@ -31,7 +31,7 @@ const TRUCK_COLS = {
   phone: "phone", email: "email", order_url: "orderUrl", socials: "socials", calendar_ids: "calendarIds",
   schedule_image: "scheduleImage", price_range: "priceRange", payments: "payments", catering: "catering",
   vegan: "vegan", gluten_free: "glutenFree", facts_checked_at: "factsCheckedAt", rating: "rating",
-  review_count: "reviews", rating_source: "ratingSource", submitted_by: "submittedBy",
+  review_count: "reviews", rating_source: "ratingSource", google_place_id: "googlePlaceId", submitted_by: "submittedBy",
   created_at: "createdAt", updated_at: "updatedAt",
 };
 const iso = (d) => (d ? new Date(d).toISOString() : d);

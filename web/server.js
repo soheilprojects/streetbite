@@ -2,6 +2,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
+import { googleEnabled, placeInfo } from "./lib/google.js";
 import express from "express";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -24,6 +25,15 @@ app.use(express.static(path.join(here, "public"), { setHeaders: (res) => res.set
 
 app.get("/api/status", (req, res) => {
   res.json({ tavily: Boolean(process.env.TAVILY_API_KEY), claude: claudeEnabled(), trucks: Object.keys(db.trucks).length });
+});
+
+// Fetched live on each truck page (Google's terms); daily quotas on the key cap the cost.
+app.get("/api/google/:id", async (req, res) => {
+  const t = db.trucks[req.params.id];
+  // Off unless GOOGLE_LIVE=1: the demo uses a static ratings snapshot and must not spend anything.
+  if (process.env.GOOGLE_LIVE !== "1" || !t?.googlePlaceId || !googleEnabled()) return res.json({});
+  const hasFood = (t.photos || []).some((p) => p.kind === "food");
+  res.json(await placeInfo(t.googlePlaceId, !hasFood).catch(() => ({})));
 });
 
 app.get("/api/trucks", (req, res) => {
