@@ -16,7 +16,9 @@ const state = {
   trucks: null, // null while loading
   q: "",
   cat: "all",
-  when: "all",
+  when: "today",
+  sub: "", // today: "now" | "later"; week: a day's toDateString()
+  until: 0, // open now: open at least until this hour
   route: true,
   sel: null,
   view: "explore",
@@ -36,6 +38,7 @@ const LUCIDE = {
   phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/>',
   bag: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/>',
   insta: '<rect width="20" height="20" x="2" y="2" rx="5"/><path d="M16 11.4A4 4 0 1 1 12.6 8 4 4 0 0 1 16 11.4zM17.5 6.5h.01"/>',
+  pin: '<path d="M20 10c0 4.99-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 14.99 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
   chev: '<path d="m6 9 6 6 6-6"/>',
   mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
   ext: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
@@ -99,7 +102,8 @@ const fmtMi = (d) => (d == null ? "" : d < 10 ? d.toFixed(1) : Math.round(d) + "
 // Where a truck is now / next, from its stops.
 function decorate(t) {
   const now = Date.now(), today = new Date();
-  const stops = (t.stops || []).map((s) => ({ ...s, t0: Date.parse(s.start), t1: s.end ? Date.parse(s.end) : Date.parse(s.start) + 3 * 3600e3 }));
+  // A bare "Street Location" says nothing; the address does.
+  const stops = (t.stops || []).map((s) => ({ ...s, place: /^(street )?location$/i.test(s.place) && s.address ? s.address : s.place, t0: Date.parse(s.start), t1: s.end ? Date.parse(s.end) : Date.parse(s.start) + 3 * 3600e3 }));
   const cur = stops.find((s) => s.t0 <= now && now <= s.t1) || null;
   const upcoming = stops.filter((s) => s.t0 > now);
   const next = upcoming[0] || null;
@@ -109,7 +113,7 @@ function decorate(t) {
   const laterToday = !cur && next && sameDay(new Date(next.t0), today);
   const week = Boolean(cur) || upcoming.some((s) => s.t0 < now + 7 * 864e5);
   let status;
-  if (cur) status = `Open til ${t12(cur.t1)}`;
+  if (cur) status = `Open now · till ${t12(cur.t1)}`;
   else if (laterToday) status = `Opens ${t12(next.t0)}`;
   else if (next) status = `${dayLabel(next.t0)} ${t12(next.t0)}`;
   else status = past.length ? "No new stops posted" : "No schedule posted";
@@ -147,7 +151,8 @@ function photosOf(t) {
 const heroPhoto = (t) => photosOf(t).find((p) => p.s >= 0) || null;
 
 // ---------- filters ----------
-const WHEN = [["now", "Now"], ["today", "Today"], ["week", "This week"], ["all", "All"]];
+const WHEN = [["today", "Today"], ["week", "This week"], ["all", "All trucks"]];
+const stopDays = (t) => [t.cur, ...t.upcoming].filter(Boolean).map((s) => new Date(s === t.cur ? Date.now() : s.t0).toDateString());
 function fits(t) {
   const q = state.q.trim().toLowerCase();
   if (q) {
@@ -156,9 +161,12 @@ function fits(t) {
   }
   if (!inCat(t, CATS.find((c) => c[0] === state.cat))) return false;
   if (state.radius && !(t.dist != null && t.dist <= state.radius)) return false;
-  if (state.when === "now") return t.open;
-  if (state.when === "today") return t.today;
-  if (state.when === "week") return t.week;
+  if (state.when === "today") {
+    if (state.sub === "now") return t.open && (!state.until || (new Date(t.cur.t1).getHours() || 24) >= state.until);
+    if (state.sub === "later") return t.laterToday;
+    return t.today;
+  }
+  if (state.when === "week") return state.sub ? stopDays(t).includes(state.sub) : t.week;
   return true;
 }
 const byRank = (a, b) => a.rank - b.rank || (a.dist ?? 1e3) - (b.dist ?? 1e3) || (a.next?.t0 ?? 9e15) - (b.next?.t0 ?? 9e15) || a.name.localeCompare(b.name);
@@ -168,6 +176,18 @@ function renderFilters() {
   const cats = CATS.filter((c) => c[0] === "all" || all.some((t) => inCat(t, c)));
   $("#cats").innerHTML = cats.map((c) => `<button class="cat" type="button" data-cat="${c[0]}" aria-pressed="${state.cat === c[0]}"><span class="tile"><img src="${catIcon(c[2])}" alt=""></span><span class="lbl">${c[1]}</span></button>`).join("");
   $("#when").innerHTML = WHEN.map(([k, l]) => `<button type="button" data-when="${k}" aria-pressed="${state.when === k}">${l}</button>`).join("");
+  // Second row: what "today" or "this week" means right now.
+  const chip = (v, l, n) => `<button type="button" class="chip" data-sub="${esc(v)}" aria-pressed="${state.sub === v}">${l}${n != null ? ` <span class="n">${n}</span>` : ""}</button>`;
+  let sub = "";
+  if (state.when === "today") {
+    sub = chip("now", '<i class="dot-open"></i>Open now', all.filter((t) => t.open).length) + chip("later", "Later today", all.filter((t) => t.laterToday).length);
+    if (state.sub === "now") sub += `<label class="until"><span class="sr-only">Open until</span><select id="until"><option value="0">Open until any time</option>${[15, 18, 20, 22].map((h) => `<option value="${h}"${state.until === h ? " selected" : ""}>Open till ${t12(new Date().setHours(h, 0, 0, 0))} or later</option>`).join("")}</select></label>`;
+  } else if (state.when === "week") {
+    sub = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return d; })
+      .map((d, i) => chip(d.toDateString(), i === 0 ? "Today" : i === 1 ? "Tomorrow" : `${DAYS[d.getDay()]} ${d.getDate()}`, all.filter((t) => stopDays(t).includes(d.toDateString())).length)).join("");
+  }
+  $("#sub").innerHTML = sub;
+  $("#sub").hidden = !sub;
 }
 
 // ---------- map ----------
@@ -181,6 +201,13 @@ near.onAdd = () => {
   return d;
 };
 near.addTo(map);
+const legend = L.control({ position: desktop.matches ? "bottomleft" : "topleft" });
+legend.onAdd = () => {
+  const d = L.DomUtil.create("div", "legend");
+  d.innerHTML = '<span><i class="sw open"></i>Open now</span><span><i class="sw today"></i>Later today</span><span><i class="sw later"></i>Later this week</span>';
+  return d;
+};
+legend.addTo(map);
 L.control.zoom({ position: "topright" }).addTo(map);
 map.attributionControl.setPosition(desktop.matches ? "bottomright" : "topleft"); // the phone sheet covers the bottom
 // Esri's light gray canvas: free with attribution, no key, quiet enough for tag pins.
@@ -189,7 +216,7 @@ function tiles(m, short = false) {
   L.tileLayer(ESRI + "World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16, attribution: short ? "&copy; Esri, OSM" : "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors" }).addTo(m);
   L.tileLayer(ESRI + "World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16 }).addTo(m);
 }
-tiles(map);
+tiles(map, !desktop.matches); // short credit on phones, where it sits under the zoom buttons
 const pinLayer = L.layerGroup().addTo(map);
 let meMarker = null, radiusRing = null, didFit = false, pins = [], pinPts = [];
 
@@ -251,7 +278,7 @@ const saveBtn = (t) => `<button class="save" type="button" data-save="${esc(t.id
 function row(t, { rich = false, stop = null } = {}) {
   const ph = heroPhoto(t);
   const s = stop || t.here;
-  const status = stop ? `${stop === t.cur ? `Open til ${t12(stop.t1)}` : `${dayLabel(stop.t0)} ${t12(stop.t0)}`}${t.dist != null ? ` · ${fmtMi(miles(base(), stop.lat != null ? stop : null) ?? t.dist)} mi` : ""}` : statusLine(t);
+  const status = stop ? `${stop === t.cur ? `Open now · till ${t12(stop.t1)}` : `${dayLabel(stop.t0)} ${t12(stop.t0)}`}${t.dist != null ? ` · ${fmtMi(miles(base(), stop.lat != null ? stop : null) ?? t.dist)} mi` : ""}` : statusLine(t);
   const open = stop ? stop === t.cur : t.open;
   return `<div class="row${rich && ph ? " rich" : ""}${t.id === state.sel ? " sel" : ""}" data-open="${esc(t.id)}" role="link" tabindex="0" aria-label="${esc(t.name)}, ${esc(status)}">
     ${ph ? `<img class="ph" src="${esc(ph.url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ico',innerHTML:'<img src=&quot;${catIcon(t.cat[2])}&quot; alt=&quot;&quot;>'}))">` : `<span class="ico"><img src="${catIcon(t.cat[2])}" alt=""></span>`}
@@ -275,7 +302,9 @@ function renderExplore(all) {
   const cat = CATS.find((c) => c[0] === state.cat);
   const n = list.length;
   const noun = state.cat === "all" ? (n === 1 ? "truck" : "trucks") : `${cat[1].replace(/es$|s$/, "")} ${n === 1 ? "truck" : "trucks"}`;
-  $("#list-title").textContent = `${n} ${noun}${{ now: " open now", today: " out today", week: " out this week", all: "" }[state.when]}${state.radius && base() ? ` within ${state.radius} mi` : ""}`;
+  const whenText = state.when === "today" ? { now: ` open now${state.until ? ` till ${t12(new Date().setHours(state.until, 0, 0, 0))} or later` : ""}`, later: " opening later today" }[state.sub] || " out today"
+    : state.when === "week" ? (state.sub ? ` out ${dateLabel(Date.parse(state.sub)).replace(/^(Today|Tomorrow)$/, (x) => x.toLowerCase())}` : " out this week") : "";
+  $("#list-title").textContent = `${n} ${noun}${whenText}${state.radius && base() ? ` within ${state.radius} mi` : ""}`;
   const latest = state.trucks.map((t) => t.updatedAt).filter(Boolean).sort().pop();
   $("#checked").textContent = latest ? `Checked ${ago(latest)}` : "";
 
@@ -285,9 +314,8 @@ function renderExplore(all) {
     if (!state.trucks.length) html = emptyBox("truck", "Couldn't load trucks", "Check your connection, then try again.", `<button class="btn small" onclick="location.reload()">Try again</button>`);
     else if (q) html = emptyBox("truck", `No trucks match “${esc(q)}”`, "Try a cuisine like tacos or a neighborhood like Fremont.", `<button class="btn small" data-clear>Clear search</button>`);
     else if (state.when !== "all") {
-      const next = { now: ["today", "Today"], today: ["week", "This week"], week: ["all", "All trucks"] }[state.when];
-      const label = { now: "open right now", today: "out today", week: "out this week" }[state.when];
-      html = emptyBox(cat[2], `No ${state.cat === "all" ? "trucks" : cat[1].toLowerCase()} ${label}`, "Only some trucks post schedules we can read, so quiet times look emptier than they are.", `<button class="btn small" data-when="${next[0]}">See ${next[1].toLowerCase()}</button>`);
+      const next = state.sub ? [state.when, state.when === "today" ? "all of today" : "the whole week"] : { today: ["week", "this week"], week: ["all", "all trucks"] }[state.when];
+      html = emptyBox(cat[2], `No ${state.cat === "all" ? "trucks" : cat[1].toLowerCase()}${whenText}`, "Only some trucks post schedules we can read, so quiet times look emptier than they are.", `<button class="btn small" data-when="${next[0]}">See ${next[1]}</button>`);
     } else html = emptyBox(cat[2], `No ${cat[1].toLowerCase()} trucks yet`, "We haven't found one in Seattle. Try another food type.", `<button class="btn small" data-cat="all">Show all trucks</button>`);
   }
   const noSched = state.when !== "all" ? all.filter((t) => !t.week && inCat(t, cat)).length : 0;
@@ -344,11 +372,6 @@ function priceOf(t) {
   if (nums.length < 3) return "";
   const mid = nums[Math.floor(nums.length / 2)];
   return mid < 12 ? "$" : mid < 20 ? "$$" : "$$$";
-}
-function todayHours(t) {
-  const today = new Date();
-  const stops = [t.cur, ...t.upcoming].filter((s) => s && sameDay(new Date(s.t0), today));
-  return stops.map((s) => `${t12(s.t0)}–${t12(s.t1)}`).join(", ");
 }
 const fmtDay = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 function confirmed(t) {
@@ -407,20 +430,42 @@ function menuRow(m) {
   return `<div class="menu-item">${safeUrl(m.image) ? `<img src="${esc(m.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
     <span class="mi-name">${esc(m.item)}${m.popular ? `<span class="tag pop" title="Popular: ${esc((m.popularFrom || "Their website").toLowerCase())}">POPULAR</span>` : ""}${m.vegan ? '<span class="tag">V</span>' : ""}${m.glutenFree ? '<span class="tag">GF</span>' : ""}</span><span class="price">${esc(money(m.price))}</span></div>`;
 }
-// "Fri Dec 19" for a stop past tomorrow, so a date never reads as this week.
-const stopRow = (t, s) => `<div class="stop${s === t.cur ? " now" : ""}"><span class="caps when">${s === t.cur ? "Now" : dateLabel(s.t0)}<small>${t12(s.t0)} to ${t12(s.t1)}</small></span><span class="where">${esc(s.place)}${s.address && s.address !== s.place ? `<span>${esc(s.address)}</span>` : ""}</span></div>`;
-// A spot the truck returns to is its usual one ("Usually at X · Thu, Fri"); anywhere else is a special stop.
+// One line on when: "Open now 12PM–9PM", "Today 5PM–9PM" or "Sat Dec 19 11AM–3PM".
+const PRICE_NOTE = { $: "under $12 a dish", $$: "$12 to $20 a dish", $$$: "over $20 a dish" };
+function whenHtml(t) {
+  const s = t.cur || t.next;
+  if (!s) return '<span class="muted">No upcoming stops posted</span>';
+  const hrs = `${t12(s.t0)}–${t12(s.t1)}`;
+  return t.cur ? `<b class="open-now">Open now</b> ${hrs}` : `<b>${dateLabel(s.t0)}</b> ${hrs}`;
+}
+// Where, said once: the address when the place name is just the street, and why a venue shows up.
+function whereHtml(t, s) {
+  const venue = (s.source && s.source === s.place) || /brew|taproom|hop shop|\bpub\b|public house|tavern|cider|beer|ale ?house|\bbar\b/i.test(s.place);
+  const sameAddr = !s.address || s.address === s.place || s.address.toLowerCase().startsWith(s.place.toLowerCase());
+  const main = sameAddr && s.address ? s.address : s.place;
+  return `<div class="where-now">${icon("pin")}<div>
+    <b>${esc(main)}</b>${!sameAddr ? `<span class="addr">${esc(s.address)}</span>` : ""}
+    ${venue ? `<span class="why">${esc(t.name)} is parked at ${esc(s.place)} that day. Breweries and bars like this host food trucks so their guests can eat; you can order from the truck and eat inside.</span>` : ""}
+    <span class="src">${esc(seenLine(t, s))}${t.dist != null ? ` · ${fmtMi(t.dist)} mi away` : ""}${safeUrl(s.sourceUrl) && !/\.ics/i.test(s.sourceUrl) ? ` · <a href="${esc(s.sourceUrl)}" target="_blank" rel="noopener">check it</a>` : ""}</span>
+  </div></div>`;
+}
+// Later stops, date and time first. "Usually at" only when some stop is somewhere else.
 function stopsHtml(t, stops) {
+  const first = t.cur || t.next;
+  const spot = (s) => (s.lat != null ? spotKey(s) : s.place);
+  // Two sources can post the same visit with different hours; show it once, as in the line above.
+  const rest = stops.filter((s) => s !== first && !(spot(s) === spot(first) && s.t0 < first.t1 && s.t1 > first.t0));
+  if (!rest.length) return "";
   const count = {};
-  for (const s of stops) count[s.place] = (count[s.place] || 0) + 1;
-  const [usual, n] = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
-  const list = (rows) => rows.map((s, i) => (i === 6 ? `<details class="more-stops"><summary class="btn small">Show ${rows.length - 6} more</summary>` : "") + stopRow(t, s)).join("") + (rows.length > 6 ? "</details>" : "");
-  if (n < 2) return `<div class="stops">${list(stops)}</div>`;
-  const regular = stops.filter((s) => s.place === usual), special = stops.filter((s) => s.place !== usual);
-  const days = [...new Set(regular.map((s) => DAYS[new Date(s.t0).getDay()]))].join(", ");
-  const r = regular[0];
-  return `<div class="usual"><span class="caps muted">Usually at</span><b>${esc(usual)}</b>${r.address && r.address !== usual ? `<span class="addr">${esc(r.address)}</span>` : ""}<span class="caps">${days} · ${t12(r.t0)} to ${t12(r.t1)}</span></div>
-    ${special.length ? `<div class="caps muted special-head">Special stops</div><div class="stops">${list(special)}</div>` : ""}`;
+  for (const s of stops) count[spot(s)] = (count[spot(s)] || 0) + 1;
+  const [usualKey, n] = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
+  const usual = stops.find((s) => spot(s) === usualKey).place;
+  const elsewhere = stops.some((s) => spot(s) !== usualKey);
+  const row = (s) => `<div class="stop"><b>${dateLabel(s.t0)} · ${t12(s.t0)}–${t12(s.t1)}</b>${elsewhere && spot(s) !== usualKey ? `<span class="where">${n >= 2 ? '<span class="tag special">Special stop</span>' : ""}${esc(s.place)}</span>` : ""}</div>`;
+  const list = rest.map((s, i) => (i === 6 ? `<details class="more-stops"><summary class="btn small">Show ${rest.length - 6} more</summary>` : "") + row(s)).join("") + (rest.length > 6 ? "</details>" : "");
+  const head = !elsewhere ? `<p class="more">All at ${esc(usual)}. No other locations posted.</p>`
+    : n >= 2 ? `<p class="more">Usually at <b>${esc(usual)}</b>. Stops marked special are somewhere else.</p>` : "";
+  return `${head}<div class="stops">${list}</div>`;
 }
 function renderDetail(t) {
   const el = $("#detail");
@@ -432,6 +477,7 @@ function renderDetail(t) {
   const saved = Boolean(state.follows[t.id]);
   const stops = [...(t.cur ? [t.cur] : []), ...t.upcoming].slice(0, 14);
   const menu = t.menu || [];
+  const vegan = t.vegan || menu.some((m) => m.vegan), gf = t.glutenFree || menu.some((m) => m.glutenFree);
   const picks = [...menu].filter((m) => m.popular || safeUrl(m.image)).sort((a, b) => Number(Boolean(b.popular)) - Number(Boolean(a.popular)) || Number(Boolean(safeUrl(b.image))) - Number(Boolean(safeUrl(a.image)))).slice(0, 6);
   const sections = [...new Set(menu.map((m) => m.section || ""))];
   const links = [
@@ -451,12 +497,11 @@ function renderDetail(t) {
         <h1>${esc(t.name)}</h1>
         <div class="cuisine">${esc((t.cuisines || []).join(" · ") || "Food truck")}</div>
         ${t.rating ? `<a class="rating" href="${esc(safeUrl(t.ratingSource) || "#")}" target="_blank" rel="noopener">${stars(t.rating)}<b>${t.rating.toFixed(1)}</b><span>${t.reviews ?? "?"} reviews on ${ratingFrom(t.ratingSource)}</span></a>` : ""}
-        <div class="caps status${t.open ? " open" : ""}">${esc(statusLine(t))}</div>
+        <div class="when-now">${whenHtml(t)}</div>
         <div class="facts">
-          <span class="fact"><span class="caps muted">Today</span>${esc(todayHours(t) || "Not out")}</span>
-          ${priceOf(t) ? `<span class="fact"><span class="caps muted">Price</span>${priceOf(t)}</span>` : ""}
-          ${t.vegan ? '<span class="fact diet">Vegan options</span>' : ""}
-          ${t.glutenFree ? '<span class="fact diet">Gluten-free options</span>' : ""}
+          ${priceOf(t) ? `<span class="fact"><span class="caps muted">Price</span>${priceOf(t)} <span class="muted">${PRICE_NOTE[priceOf(t)]}</span></span>` : ""}
+          ${vegan ? '<span class="fact diet">Vegan options</span>' : ""}
+          ${gf ? '<span class="fact diet">Gluten-free options</span>' : ""}
         </div>
       </div>
       <div class="d-actions">
@@ -464,15 +509,9 @@ function renderDetail(t) {
         ${safeUrl(t.website) ? `<a class="btn" href="${esc(t.website)}" target="_blank" rel="noopener">${icon("globe")}Website</a>` : ""}
         ${t.phone ? `<a class="btn" href="tel:${esc(t.phone.replace(/[^\d+]/g, ""))}">${icon("phone")}Call</a>` : ""}
       </div>
-      ${target ? `<div class="card">
-          ${target.lat != null && !desktop.matches ? `<a class="mini" href="${esc(dirUrl)}" target="_blank" rel="noopener" aria-label="Directions to ${esc(target.place)}"><div id="mini"></div></a>` : ""}
-          <span class="place">${target.source && target.source === target.place ? "At " : ""}${esc(target.place)}</span>
-          ${target.address && target.address !== target.place ? `<span class="addr">${esc(target.address)}</span>` : ""}
-          <span class="caps when-line${t.cur ? " now" : ""}">${t.cur ? "Here now" : `Next · ${dayLabel(target.t0)}`} · ${t12(target.t0)} to ${t12(target.t1)}${t.dist != null ? ` · ${fmtMi(t.dist)} mi away` : ""}</span>
-          <span class="src">${esc(seenLine(t, target))}${safeUrl(target.sourceUrl) && !/\.ics/i.test(target.sourceUrl) ? ` · <a href="${esc(target.sourceUrl)}" target="_blank" rel="noopener">check it</a>` : ""}</span>
-        </div>`
+      ${target ? whereHtml(t, target) + (target.lat != null && !desktop.matches ? `<a class="mini" href="${esc(dirUrl)}" target="_blank" rel="noopener" aria-label="Directions to ${esc(target.place)}"><div id="mini"></div></a>` : "")
       : `<div class="card empty-card"><span class="place">No upcoming stops posted</span><span class="addr">${esc(t.name)} hasn't shared a schedule we can read. Their ${links.length ? links.map(([n]) => n).slice(0, 2).join(" or ") : "website"} usually says where they'll be.</span></div>`}
-      ${stops.length > 1 ? `<div class="d-section"><div class="sec-head"><h2>Upcoming stops</h2>${desktop.matches && routeSpots(t) > 1 ? `<button class="btn small" type="button" data-route aria-pressed="${state.route}">${state.route ? "Hide on map" : "Show on map"}</button>` : ""}</div>${stopsHtml(t, stops)}</div>` : ""}
+      ${stopsHtml(t, stops) ? `<div class="d-section"><div class="sec-head"><h2>Coming up</h2>${desktop.matches && routeSpots(t) > 1 ? `<button class="btn small" type="button" data-route aria-pressed="${state.route}">${state.route ? "Hide on map" : "Show on map"}</button>` : ""}</div>${stopsHtml(t, stops)}</div>` : ""}
       ${picks.length ? `<div class="d-section"><h2>${picks.some((m) => m.popular) ? `Popular${popNote(menu) ? `<button type="button" class="tip" aria-label="${esc(popNote(menu))}" data-tip="${esc(popNote(menu))}">i</button>` : ""}` : "Highlights"}</h2><div class="picks">${picks.map((m) => `
         <div class="pick">${safeUrl(m.image) ? `<img src="${esc(m.image)}" alt="${esc(m.item)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'pick-ph'}))">` : `<span class="pick-ph"><img src="${catIcon(t.cat[2])}" alt=""></span>`}<span class="pick-name">${esc(m.item)}</span><span class="caps">${esc(money(m.price)) || "&nbsp;"}</span></div>`).join("")}</div></div>` : ""}
       ${menu.length ? `<div class="d-section"><h2>Menu <span class="count">${menu.length} items</span></h2>${(() => {
@@ -488,9 +527,8 @@ function renderDetail(t) {
         ].filter(Boolean);
         if (c.offered && !contact.length && t.email) contact.push(`<a class="btn small" href="mailto:${esc(t.email)}">${icon("mail")}${esc(t.email)}</a>`);
         return `<div class="d-section"><h2>Good to know</h2><dl class="info">
-          <div><dt>Today</dt><dd>${todayHours(t) ? `${esc(todayHours(t))}${t.cur || t.next ? ` at ${esc((t.cur || t.next).place)}` : ""}` : "No stops posted for today"}</dd></div>
-          <div><dt>Price</dt><dd>${priceOf(t) ? `${priceOf(t)} <span class="muted">${{ $: "under $12 a dish", $$: "$12 to $20 a dish", $$$: "over $20 a dish" }[priceOf(t)]}</span>` : '<span class="muted">Not listed</span>'}</dd></div>
-          <div><dt>Diet</dt><dd>${[t.vegan && "Vegan options", t.glutenFree && "Gluten-free options"].filter(Boolean).join(" · ") || '<span class="muted">No vegan or gluten-free options listed</span>'}</dd></div>
+          ${priceOf(t) ? "" : '<div><dt>Price</dt><dd><span class="muted">Not listed</span></dd></div>'}
+          <div><dt>Diet</dt><dd>${[vegan && "Vegan options", gf && "Gluten-free options"].filter(Boolean).join(" · ") || '<span class="muted">No vegan or gluten-free options listed</span>'}</dd></div>
           <div><dt>Payment</dt><dd>${(t.payments || []).length ? esc(t.payments.join(", ")) : '<span class="muted">Not listed</span>'}</dd></div>
           <div><dt>Catering</dt><dd>${c.offered ? `Yes, they cater and book events${contact.length ? `<span class="links">${contact.join("")}</span>` : ""}` : '<span class="muted">Not listed</span>'}</dd></div>
           <div><dt>Last confirmed</dt><dd>${cf.sched ? `Schedule ${fmtDay(cf.sched)} <span class="muted">(${ago(cf.sched)})</span>` : '<span class="muted">No schedule source yet</span>'}${cf.facts ? `<br>Details ${fmtDay(cf.facts)} <span class="muted">(${ago(cf.facts)})</span>` : ""}</dd></div>
@@ -621,7 +659,9 @@ document.addEventListener("click", (e) => {
   const c = e.target.closest("[data-cat]");
   if (c) { state.cat = c.dataset.cat; renderFilters(); render(); c.scrollIntoView?.({ inline: "nearest", block: "nearest" }); return; }
   const w = e.target.closest("[data-when]");
-  if (w) { state.when = w.dataset.when; renderFilters(); render(); return; }
+  if (w) { state.when = w.dataset.when; state.sub = ""; state.until = 0; renderFilters(); render(); return; }
+  const sb = e.target.closest("[data-sub]");
+  if (sb) { state.sub = state.sub === sb.dataset.sub ? "" : sb.dataset.sub; state.until = 0; renderFilters(); render(); return; }
   if (e.target.closest("[data-route]")) { state.route = !state.route; lastRouted = null; render(); return; }
   if (e.target.closest("[data-clear]")) { state.q = ""; $("#q").value = ""; render(); return; }
   if (e.target.closest("[data-close]")) return closeTruck();
@@ -632,6 +672,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && state.sel) closeTruck();
   if ((e.key === "Enter" || e.key === " ") && e.target.matches?.(".row[data-open]")) { e.preventDefault(); e.target.click(); }
 });
+document.addEventListener("change", (e) => { if (e.target.id === "until") { state.until = +e.target.value; render(); } });
 $("#q").addEventListener("input", (e) => {
   state.q = e.target.value;
   if (state.view !== "explore") location.hash = "#explore"; else render();

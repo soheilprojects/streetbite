@@ -5,7 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 
-const MODEL = "claude-opus-5-5";
+const MODEL = "claude-sonnet-5-5"; // Sonnet, not Opus: Soheil wants the cheaper model for all scraping
 
 export const claudeEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY);
 

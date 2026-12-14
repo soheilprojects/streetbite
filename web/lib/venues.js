@@ -11,7 +11,7 @@ export const saveVenues = (v) => fs.writeFileSync(VENUES_FILE, JSON.stringify(v,
 
 const UA = { headers: { "User-Agent": "Mozilla/5.0 StreetBite (food truck finder)" } };
 
-export const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+export const norm = (s) => String(s || "").toLowerCase().replace(/\bbarbecue\b/g, "bbq").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .replace(/['\u2019]/g, "").replace(/\b(food truck|truck|the)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
 
 /** The truck an event title names, or null. The title must be the truck's name, or start with it. */

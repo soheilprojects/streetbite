@@ -120,7 +120,7 @@ body:not([data-view="explore"]) .grab { visibility: hidden; height: 12px; paddin
 .row-sub { font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-src { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status { display: flex; align-items: center; gap: 6px; color: var(--muted); }
-.status.open { color: var(--ink); }
+.status.open { color: var(--green); }
 .status.open::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
 .ph { width: 116px; height: 116px; border-radius: 16px; object-fit: cover; flex-shrink: 0; background: var(--field); }
 .ico { width: 52px; height: 52px; border-radius: 14px; background: var(--field); display: grid; place-items: center; flex-shrink: 0; }
@@ -328,3 +328,36 @@ input { caret-color: var(--tomato); }
 .pin.open .pin-ico { border-color: var(--tomato); }
 .pin.later .pin-ico { border-color: var(--faint); }
 .info .links .btn { white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 36px; padding-top: 6px; padding-bottom: 6px; }
+/* round 3 */
+.tip::after { font-family: "Satoshi", system-ui, sans-serif; font-size: 12px; font-weight: 400; line-height: 1.4; font-style: normal; letter-spacing: 0; }
+.d-actions .btn.primary { flex: 1 1 0; }
+.pin-ico { width: 36px; height: 36px; padding: 4px; margin-bottom: -6px; }
+.subfilters { display: flex; gap: 6px; margin: 8px 16px 0; overflow-x: auto; scrollbar-width: none; align-items: center; }
+.subfilters::-webkit-scrollbar { display: none; }
+.chip { flex-shrink: 0; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--paper); font: inherit; font-size: 13px; font-weight: 500; color: var(--ink-2); display: inline-flex; align-items: center; gap: 6px; }
+.chip .n { color: var(--muted); font-size: 12px; }
+.chip[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); font-weight: 700; background: var(--field); }
+.dot-open { width: 7px; height: 7px; border-radius: 50%; background: var(--green); display: inline-block; }
+.until select { height: 32px; border-radius: 999px; border: 1px solid var(--line); background: var(--paper); font: inherit; font-size: 13px; padding: 0 10px; color: var(--ink); }
+.legend { display: flex; gap: 10px; flex-wrap: wrap; padding: 6px 10px; border-radius: 10px; background: rgba(255,255,255,.92); border: 1px solid var(--line); font-size: 12px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend .sw { width: 12px; height: 12px; border-radius: 4px; border: 1.5px solid var(--ink); background: var(--paper); }
+.legend .sw.open { background: var(--tomato); border-color: var(--tomato); }
+.legend .sw.later { border-color: var(--faint); }
+.when-now { margin-top: 10px; font-size: 15px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.open-now { color: var(--green); }
+.where-now { display: flex; gap: 10px; align-items: flex-start; }
+.where-now > .i { width: 20px; height: 20px; flex-shrink: 0; margin-top: 2px; color: var(--tomato); }
+.where-now > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.where-now b { font-size: 16px; }
+.where-now .addr { font-size: 14px; color: var(--ink-2); }
+.where-now .why { font-size: 13px; color: var(--ink-2); background: var(--field); border-radius: 10px; padding: 8px 10px; margin-top: 4px; }
+.where-now .src { font-size: 12px; color: var(--muted); }
+.where-now .src a { color: var(--muted); }
+.stop { display: flex; flex-direction: column; gap: 2px; grid-template-columns: none; }
+.stop b { font-size: 14px; }
+.stop .where { font-size: 13px; color: var(--ink-2); display: flex; gap: 6px; align-items: center; }
+.tag.special { font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 2px 6px; border-radius: 6px; background: var(--blush); color: var(--tomato-ink); }
+.mini { margin: 0; border-radius: 16px; border: 1px solid var(--line); }
+.legend .sw.later { background: #E7E5E0; }
+@media (max-width: 959px) { .legend { flex-direction: column; gap: 4px; font-size: 11px; padding: 6px 8px; } }
