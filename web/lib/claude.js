@@ -187,6 +187,27 @@ ${list}`;
   return parse([{ type: "text", text: prompt }], RatingPick, 1000);
 }
 
+// A fixed place the truck or its restaurant is at on a regular basis (not a one-off event).
+const UsualSpot = z.object({
+  place: z.string().describe("Name of the spot, e.g. the restaurant, brewery, lot or business, or empty string"),
+  address: z.string().describe("Street address with city, exactly as the site gives it"),
+  hours: z.string().describe("Regular days and hours there as written, e.g. Tue-Sat 11am-3pm, or empty string"),
+});
+const SiteInfo = z.object({
+  ...factFields,
+  usualSpots: z.array(UsualSpot).describe("Every regular public location the site lists (truck's usual parking spot, its restaurant or storefront locations). Leave out one-off events, catering, and mailing or office addresses."),
+});
+
+/** Facts plus regular locations from all of a truck's own pages, in one Claude call. */
+export async function extractSiteInfo({ name, text }) {
+  const prompt = `Below is text from the website of ${name}, a Seattle-area food truck.
+Pull out only these facts. Use what the pages say; leave fields empty or false when they don't say.
+
+PAGE TEXT:
+${text}`;
+  return parse([{ type: "text", text: prompt }], SiteInfo, 4000);
+}
+
 export async function extractFacts({ name, text }) {
   const prompt = `Below is text from the website of ${name}, a Seattle-area food truck.
 Pull out only these facts. Use what the pages say; leave fields empty or false when they don't say.

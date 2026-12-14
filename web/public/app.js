@@ -109,7 +109,9 @@ function decorate(t) {
   const next = upcoming[0] || null;
   const past = stops.filter((s) => s.t1 < now);
   const here = cur || next || null;
-  const loc = here && here.lat != null ? { lat: here.lat, lon: here.lon } : null;
+  const usual = (t.usualSpots || []).find((u) => u.lat != null);
+  // No posted stop: the usual spot from their own site still puts them on the map.
+  const loc = here && here.lat != null ? { lat: here.lat, lon: here.lon } : usual ? { lat: usual.lat, lon: usual.lon } : null;
   const laterToday = !cur && next && sameDay(new Date(next.t0), today);
   const week = Boolean(cur) || upcoming.some((s) => s.t0 < now + 7 * 864e5);
   let status;
@@ -210,9 +212,27 @@ legend.onAdd = () => {
 legend.addTo(map);
 L.control.zoom({ position: "topright" }).addTo(map);
 map.attributionControl.setPosition(desktop.matches ? "bottomright" : "topleft"); // the phone sheet covers the bottom
-// OpenFreeMap's "Liberty" style: free, no key, soft colors (green parks, blue water) like Google or Airbnb maps.
+// OpenFreeMap's minimal "Positron" map (free, no key), recolored like Google's or Airbnb's light maps:
+// soft green parks, light blue water, white roads, few labels, so the truck pins are what stands out.
+const MAP_COLORS = {
+  background: { "background-color": "#f4f3f0" }, landuse_residential: { "fill-opacity": 0 },
+  park: { "fill-color": "#d9ecc9" }, landcover_wood: { "fill-color": "#dcedcd" }, water: { "fill-color": "#b9dcf2" },
+  building: { "fill-color": "#ecebe8", "fill-outline-color": "#e2e1dd" },
+  highway_minor: { "line-color": "#ffffff" }, highway_major_casing: { "line-color": "#e2e0db" }, highway_motorway_casing: { "line-color": "#dedbd4" },
+  highway_motorway_inner: { "line-color": "#fbfaf7" }, waterway: { "line-color": "#b9dcf2" },
+};
+const MAP_HIDE = /^(railway|highway-name-path|highway-name-minor|highway-shield-non-us|road_shield_us|aeroway|boundary_3)/;
+const mapStyle = fetch("https://tiles.openfreemap.org/styles/positron").then((r) => r.json()).then((st) => {
+  st.layers = st.layers.filter((l) => !MAP_HIDE.test(l.id)).map((l) => {
+    l.paint = { ...l.paint, ...MAP_COLORS[l.id] };
+    if (l.type === "symbol" && /^label_(city|town|village|other)|water_name/.test(l.id)) l.paint["text-color"] = /water/.test(l.id) ? "#6c94b0" : "#8a8783";
+    return l;
+  });
+  return st;
+});
 function tiles(m, short = false) {
-  L.maplibreGL({ style: "https://tiles.openfreemap.org/styles/liberty", attribution: short ? "&copy; OpenFreeMap, OSM" : '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(m);
+  const attribution = short ? "&copy; OpenFreeMap, OSM" : '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+  mapStyle.then((style) => L.maplibreGL({ style, attribution }).addTo(m));
 }
 tiles(map, !desktop.matches); // short credit on phones, where it sits under the zoom buttons
 // Layer order when a truck is open: other (muted) pins, then its route line, then its own pins.
@@ -228,16 +248,23 @@ function pinWhen(t) {
   if (t.laterToday) return `Today · opens ${t12(t.next.t0)}`;
   return t.next ? `${dateLabel(t.next.t0)} · ${t12(t.next.t0)}` : "";
 }
-const pinHtml = (t, cls) => `<div class="pin ${cls}"><img class="pin-ico" src="${catIcon(t.cat[2])}" alt=""><b>${esc(t.name)}<small>${esc(pinWhen(t))}</small></b><i></i></div>`;
+const pinHtml = (t, cls, more = 0) => `<div class="pin ${cls}"><img class="pin-ico" src="${catIcon(t.cat[2])}" alt="">${more ? `<em class="pin-more">+${more}</em>` : ""}<b>${esc(t.name)}<small>${esc(more ? `+${more} more trucks here` : pinWhen(t))}</small></b><i></i></div>`;
 function drawMap(list) {
   pinLayer.clearLayers();
   pins = [];
+  // Breweries host a different truck most days: one pin per spot (the most useful truck), with a count.
+  const bySpot = new Map();
   for (const t of [...list].sort((a, b) => Number(b.id === state.sel) - Number(a.id === state.sel) || byRank(a, b))) {
     if (!t.loc) continue;
+    const k = spotKey(t.loc);
+    if (bySpot.has(k)) { bySpot.get(k).push(t); continue; }
+    bySpot.set(k, [t]);
+  }
+  for (const [t, ...rest] of bySpot.values()) {
     const sel = t.id === state.sel;
     const cls = (sel ? "sel" : t.open ? "open" : t.laterToday ? "" : "later") + (state.sel && !sel ? " dim" : "");
-    const icon = L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: pinHtml(t, cls) });
-    const m = L.marker([t.loc.lat, t.loc.lon], { icon, pane: sel ? "activePins" : state.sel ? "dimPins" : "markerPane", zIndexOffset: sel ? 1000 : t.open ? 500 : t.laterToday ? 200 : 0, title: `${t.name}, ${t.status}`, keyboard: true })
+    const icon = L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: pinHtml(t, cls, rest.length) });
+    const m = L.marker([t.loc.lat, t.loc.lon], { icon, pane: sel ? "activePins" : state.sel ? "dimPins" : "markerPane", zIndexOffset: sel ? 1000 : t.open ? 500 : t.laterToday ? 200 : 0, title: [t, ...rest].map((x) => `${x.name}, ${x.status}`).join("\n"), keyboard: true })
       .on("click", () => openTruck(t.id)).addTo(pinLayer);
     pins.push({ m, sel, w: Math.max(t.name.length * 7, pinWhen(t).length * 6) + 22 });
   }
@@ -263,7 +290,7 @@ function fitOnce() {
 // Every pin stays on the map. Zoomed out, pins show just their food icon; zoomed in, they show the name
 // and time, and a pin whose label would cover a more useful one (selected, open, then soonest) stays an icon.
 function declutter() {
-  const taken = [], wide = map.getZoom() >= 13, spot = new Map();
+  const taken = [], wide = map.getZoom() >= 13;
   for (const p of pins) {
     const el = p.m.getElement();
     if (!el) continue;
@@ -271,10 +298,6 @@ function declutter() {
     const box = [x - p.w / 2, y - 64, x + p.w / 2, y];
     const full = p.sel || (wide && !taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]));
     el.firstElementChild?.classList.toggle("compact", !full);
-    // Trucks parked at the same spot would sit exactly on top of each other: fan the icons out sideways.
-    const k = `${Math.round(x / 4)},${Math.round(y / 4)}`, n = spot.get(k) || 0;
-    spot.set(k, n + 1);
-    el.style.marginLeft = full ? "" : `${n % 2 ? -(n + 1) * 14 : n * 14}px`;
     if (full) taken.push(box);
   }
 }
@@ -474,49 +497,57 @@ const tip = (text) => `<button type="button" class="tip" aria-label="${esc(text)
 // Heading (with a tip for brewery stops), the address once, and a note when there is no address.
 // "Saleh's, 2401 NW 80th St" under a "Saleh's" heading reads twice; drop the repeated name.
 const stripPlace = (s) => (s.address.toLowerCase().startsWith(`${s.place.toLowerCase()}, `) ? s.address.slice(s.place.length + 2) : s.address);
-function placeLines(s, title) {
+function placeLines(s, title, tba = true) {
   const venue = (s.source && s.source === s.place) || VENUE.test(s.place);
   const sameAddr = !s.address || s.address === s.place || s.address.toLowerCase().startsWith(s.place.toLowerCase());
   return `<h2>${title}${venue ? tip(VENUE_TIP) : ""}</h2>
     ${s.address ? `<span class="addr">${esc(/^Usual/.test(title) ? (sameAddr ? s.address : `${s.place}, ${s.address}`) : stripPlace(s))}</span>` : ""}
-    ${s.lat == null ? '<span class="why">Location TBA: the truck hasn\'t posted an address for this stop, so it isn\'t on the map yet.</span>' : ""}`;
+    ${tba && s.lat == null ? '<span class="why">Location TBA: the truck hasn\'t posted an address for this stop, so it isn\'t on the map yet.</span>' : ""}`;
 }
 const stopRows = (list, withPlace) => list.map((s, i) => (i === 6 ? `<details class="more-stops"><summary class="btn small">Show ${list.length - 6} more</summary>` : "")
   + `<div class="stop"><b>${dateLabel(s.t0)} · ${t12(s.t0)}–${t12(s.t1)}</b>${withPlace ? `<span class="where">${esc(s.place)}</span>` : ""}</div>`).join("") + (list.length > 6 ? "</details>" : "");
 
-/** Where the truck is: its current or next stop, its usual spot with dates, and special stops elsewhere. */
+/** Where the truck is: where it's parked right now, its usual spot (from its own site, or the place it
+ *  returns to most), and special stops elsewhere. */
 function placesHtml(t, stops, mini) {
-  const first = t.cur || t.next;
   const spot = (s) => (s.lat != null ? spotKey(s) : s.place);
   // Two sources can post the same visit with different hours; keep the first.
   const all = stops.filter((s, i) => !stops.slice(0, i).some((o) => spot(o) === spot(s) && s.t0 < o.t1 && s.t1 > o.t0));
-  const count = {};
-  for (const s of all) count[spot(s)] = (count[spot(s)] || 0) + 1;
-  const [usualKey, n] = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
-  const hasUsual = n >= 2;
-  const atUsual = (s) => hasUsual && spot(s) === usualKey;
-  const verified = `<span class="src">${esc(seenLine(t, first))}${t.dist != null ? ` · ${fmtMi(t.dist)} mi away` : ""}${safeUrl(first.sourceUrl) && !/\.ics/i.test(first.sourceUrl) ? ` · <a href="${esc(first.sourceUrl)}" target="_blank" rel="noopener">check it</a>` : ""}</span>`;
+  let usual = (t.usualSpots || []).filter((u) => u.address || u.place), atUsual;
+  if (usual.length) {
+    const same = (s, u) => (s.lat != null && u.lat != null ? miles(s, u) < 0.1 : (s.place || "").toLowerCase() === (u.place || "").toLowerCase());
+    atUsual = (s) => usual.some((u) => same(s, u));
+  } else {
+    const count = {};
+    for (const s of all) count[spot(s)] = (count[spot(s)] || 0) + 1;
+    const [key, n] = Object.entries(count).sort((a, b) => b[1] - a[1])[0] || [];
+    atUsual = (s) => n >= 2 && spot(s) === key;
+    usual = n >= 2 ? [all.find(atUsual)] : [];
+  }
+  const ref = t.cur || t.next;
+  const verified = ref
+    ? `<span class="src">${esc(seenLine(t, ref))}${t.dist != null ? ` · ${fmtMi(t.dist)} mi away` : ""}${safeUrl(ref.sourceUrl) && !/\.ics/i.test(ref.sourceUrl) ? ` · <a href="${esc(ref.sourceUrl)}" target="_blank" rel="noopener">check it</a>` : ""}</span>`
+    : `<span class="src">From their website${t.dist != null ? ` · ${fmtMi(t.dist)} mi away` : ""}</span>`;
   const routeBtn = desktop.matches && routeSpots(t) > 1 ? `<button class="btn small" type="button" data-route aria-pressed="${state.route}">${state.route ? "Hide on map" : "Show on map"}</button>` : "";
-  let html = "";
-  if (!atUsual(first)) {
-    html += `<div class="where-now">${placeLines(first, `${t.cur ? "Currently parked at" : "Next stop:"} ${esc(first.place)}`)}${verified}</div>${mini}`;
+  const blocks = [];
+  if (t.cur && !atUsual(t.cur)) blocks.push(`<div class="where-now">${placeLines(t.cur, `Currently parked at ${esc(t.cur.place)}`)}VERIFIED</div>${mini}`);
+  if (usual.length) {
+    const here = all.filter(atUsual);
+    blocks.push(`<div class="${blocks.length ? "d-section " : ""}where-now">${usual.map((u, i) => placeLines(u, usual.length > 1 ? `Usual location${u.place ? `: ${esc(u.place)}` : ` ${i + 1}`}` : "Usual location", false)
+      + (u.hours ? `<span class="addr">${esc(u.hours)}</span>` : "")).join("")}VERIFIED</div>${blocks.length ? "" : mini}
+      ${here.length ? `<div class="stops">${stopRows(here, false)}</div>` : ""}`);
   }
-  if (hasUsual) {
-    const u = all.find(atUsual);
-    html += `<div class="d-section where-now">${placeLines(u, "Usual location")}${atUsual(first) ? verified : ""}</div>${atUsual(first) ? mini : ""}
-      <div class="stops">${stopRows(all.filter(atUsual), false)}</div>`;
-  }
-  const others = all.filter((s) => !atUsual(s) && s !== first);
-  if (others.length) html += `<div class="d-section"><div class="sec-head"><h2>${hasUsual ? "Special stops" : "Upcoming stops"}</h2>${routeBtn}</div><div class="stops">${stopRows(others, true)}</div></div>`;
-  else if (hasUsual) html += '<p class="more">No other stops posted.</p>';
-  return html;
+  const others = all.filter((s) => !atUsual(s) && s !== t.cur);
+  if (others.length) blocks.push(`<div class="d-section"><div class="sec-head"><h2>${usual.length ? "Special stops" : "Upcoming stops"}</h2>${routeBtn}</div>${blocks.length ? "" : "VERIFIED"}<div class="stops">${stopRows(others, true)}</div></div>${blocks.length ? "" : mini}`);
+  else if (usual.length && ref) blocks.push('<p class="more">No other stops posted.</p>');
+  return blocks.map((b, i) => b.replace("VERIFIED", i === 0 ? verified : "")).join("");
 }
 function renderDetail(t) {
   const el = $("#detail");
   if (mini) { mini.remove(); mini = null; }
   if (!t) { el.hidden = true; el.innerHTML = ""; return; }
   const photos = photosOf(t).filter((p) => p.s > -2).slice(0, 13);
-  const target = t.cur || t.next;
+  const target = t.cur || t.next || (t.usualSpots || []).find((u) => u.address || u.place);
   const dirUrl = target ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(target.lat != null ? `${target.lat},${target.lon}` : target.address || target.place)}` : "";
   const saved = Boolean(state.follows[t.id]);
   const stops = [...(t.cur ? [t.cur] : []), ...t.upcoming].slice(0, 14);
@@ -553,7 +584,7 @@ function renderDetail(t) {
         ${safeUrl(t.website) ? `<a class="btn" href="${esc(t.website)}" target="_blank" rel="noopener">${icon("globe")}Website</a>` : ""}
         ${t.phone ? `<a class="btn" href="tel:${esc(t.phone.replace(/[^\d+]/g, ""))}">${icon("phone")}Call</a>` : ""}
       </div>
-      ${target ? placesHtml(t, stops, target.lat != null && !desktop.matches ? `<a class="mini" href="${esc(dirUrl)}" target="_blank" rel="noopener" aria-label="Directions to ${esc(target.place)}"><div id="mini"></div></a>` : "")
+      ${target ? placesHtml(t, stops, target.lat != null && !desktop.matches ? `<a class="mini" href="${esc(dirUrl)}" target="_blank" rel="noopener" aria-label="Directions to ${esc(target.place || target.address)}"><div id="mini"></div></a>` : "")
       : `<div class="card empty-card"><span class="place">No upcoming stops posted</span><span class="addr">${esc(t.name)} hasn't shared a schedule we can read. Their ${links.length ? links.map(([n]) => n).slice(0, 2).join(" or ") : "website"} usually says where they'll be.</span></div>`}
       ${picks.length ? `<div class="d-section"><h2>${picks.some((m) => m.popular) ? `Popular${popNote(menu) ? tip(popNote(menu)) : ""}` : "Highlights"}</h2><div class="picks">${picks.map((m) => `
         <div class="pick">${safeUrl(m.image) ? `<img src="${esc(m.image)}" alt="${esc(m.item)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'pick-ph'}))">` : `<span class="pick-ph"><img src="${catIcon(t.cat[2])}" alt=""></span>`}<span class="pick-name">${esc(m.item)}</span><span class="caps">${esc(money(m.price)) || "&nbsp;"}</span></div>`).join("")}</div></div>` : ""}

@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS trucks (
   review_count     integer,
   rating_source    text,
   google_place_id  text,      -- the only Google field we may store
+  usual_spots      jsonb,     -- regular locations from the truck's own site: [{place, address, hours, lat, lon}]
   submitted_by     text,
   created_at       timestamptz,
   updated_at       timestamptz

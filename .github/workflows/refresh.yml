@@ -6,6 +6,8 @@ on:
 jobs:
   refresh:
     runs-on: ubuntu-latest
+    env:
+      HAS_CLAUDE: ${{ secrets.ANTHROPIC_API_KEY != '' }}
     defaults:
       run:
         working-directory: web
@@ -18,3 +20,11 @@ jobs:
       - run: node scripts/refresh-schedules.js
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # Re-read each truck's own site (usual location, menu, prices, payment, catering) once a month,
+      # and right away for trucks added since the last run. Needs the ANTHROPIC_API_KEY repo secret.
+      - run: node scripts/enrich-sites.js --stale
+        if: env.HAS_CLAUDE == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CHROME: /usr/bin/google-chrome

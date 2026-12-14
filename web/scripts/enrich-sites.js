@@ -1,12 +1,15 @@
-// Read each truck's own site more deeply: its menu, gallery, about and truck pages.
-// Adds full-size photos (labeled by Claude), fills in the menu and price range when they're
-// missing, and swaps thumbnail URLs for full-size ones. Plain fetches and Claude only, no Tavily.
+// Read each truck's own site more deeply: its menu, location, contact, gallery, about and truck pages.
+// Fills the usual location(s), price, payment and catering facts, the menu (text or menu pictures),
+// and full-size photos (labeled by Claude). Plain fetches and Claude only, no Tavily.
 //   node scripts/enrich-sites.js              all trucks
 //   node scripts/enrich-sites.js outsider-bbq one truck
+//   node scripts/enrich-sites.js --stale      only trucks not read in 30 days (the 5-day refresh uses this)
 //   node scripts/enrich-sites.js --socials    only social links (no Claude)
 import { db } from "../lib/store.js";
 import { imgTags, fullSize, SKIP, IMG } from "../lib/media.js";
-import { labelPhotos, extractMenu } from "../lib/claude.js";
+import { labelPhotos, extractMenu, extractSiteInfo } from "../lib/claude.js";
+import { factsToTruck } from "../lib/ingest.js";
+import { geocode } from "../lib/geocode.js";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 
@@ -29,7 +32,8 @@ const get = async (u) => {
 const toText = (h) => h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<nav[\s\S]*?<\/nav>|<footer[\s\S]*?<\/footer>/gi, " ")
   .replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const MENU = /menu|food|eat|dishes|order-?online/i;
-const MORE = /gallery|photos?|about|story|truck|catering|events?/i;
+const MORE = /locations?|find|where|visit|hours|contact|schedule|gallery|photos?|about|story|truck|catering|events?/i;
+const bare = (h) => h.replace(/^www\./, ""); // a site at elkoreano.com links to www.elkoreano.com
 const keyOf = (u) => { try { const x = new URL(u); return (x.host + x.pathname).toLowerCase(); } catch { return u; } };
 const RANK = { food: 0, truck: 1, menu: 2, people: 3, place: 3, other: 4, logo: 5 };
 const only = process.argv.slice(2).find((a) => !a.startsWith("--"));
@@ -37,6 +41,7 @@ const now = new Date().toISOString();
 
 for (const t of Object.values(db.trucks)) {
   if (only && t.id !== only) continue;
+  if (process.argv.includes("--stale") && t.factsCheckedAt && Date.now() - Date.parse(t.factsCheckedAt) < 30 * 864e5) continue;
   for (const p of t.photos || []) p.url = fullSize(p.url);
   if (!/^https?:\/\//.test(t.website || "") || /instagram|facebook|linktr|yelp/i.test(t.website)) continue;
 
@@ -45,9 +50,9 @@ for (const t of Object.values(db.trucks)) {
   const pages = new Map();
   for (const u of start) pages.set(u, await get(u));
   const links = [...pages.values()].flatMap((h) => [...h.matchAll(/href=["']([^"'#]+)["']/gi)].map((m) => { try { return new URL(m[1], site.origin).href; } catch { return ""; } }))
-    .filter((u) => u && new URL(u).host === site.host && !pages.has(u) && !/\.(pdf|jpe?g|png|webp|svg)$/i.test(u));
+    .filter((u) => u && bare(new URL(u).host) === bare(site.host) && !pages.has(u) && !/\.(pdf|jpe?g|png|webp|svg)$/i.test(u));
   const menuLinks = [...new Set(links.filter((u) => MENU.test(new URL(u).pathname)))].slice(0, 8);
-  const moreLinks = [...new Set(links.filter((u) => MORE.test(new URL(u).pathname)))].filter((u) => !menuLinks.includes(u)).slice(0, 4);
+  const moreLinks = [...new Set(links.filter((u) => MORE.test(new URL(u).pathname)))].filter((u) => !menuLinks.includes(u)).slice(0, 6);
   for (const u of [...menuLinks, ...moreLinks]) pages.set(u, await get(u));
 
   // Social links the site itself points to, for "Find them online".
@@ -59,6 +64,23 @@ for (const t of Object.values(db.trucks)) {
     if (hit && !t.socials[k]) t.socials[k] = hit;
   }
   if (process.argv.includes("--socials")) { await db.saveTrucks(); console.log(`${t.name}: ${Object.keys(t.socials).join(", ")}`); continue; }
+
+  // Usual location(s), price, payment and catering, read from all of those pages at once.
+  let infoNote = "";
+  const siteText = [...pages].map(([u, h]) => `--- ${u} ---\n${toText(h)}`).join("\n\n").slice(0, 60000);
+  const info = siteText.length > 200 ? await extractSiteInfo({ name: t.name, text: siteText }).catch((e) => (console.log(`  site read failed: ${e.message}`), null)) : null;
+  if (info) {
+    Object.assign(t, factsToTruck(info, t), { factsCheckedAt: now });
+    const spots = [];
+    for (const u of info.usualSpots.filter((u) => u.address)) {
+      const g = (await geocode(u.address)) || (u.place && (await geocode(u.place))); // "Inside LeMay museum, Tacoma" has no street
+      spots.push({ ...u, ...(g ? { lat: g.lat, lon: g.lon } : {}) });
+    }
+    if (spots.length) t.usualSpots = spots;
+    t.sources = [...(t.sources || []).filter((s) => !/price, payment, catering|usual location/.test(s.field)),
+      { src: "Truck website", field: "usual location, price, payment, catering", url: t.website, when: now }];
+    infoNote = `, ${spots.length} usual spot(s)`;
+  }
 
   // Photos: every big image on those pages, full size, new ones labeled by Claude.
   const have = new Set((t.photos || []).map((p) => keyOf(p.url)));
@@ -104,6 +126,6 @@ for (const t of Object.values(db.trucks)) {
   }
   if (batch.length) t.sources = [...(t.sources || []).filter((s) => s.field !== "photos"), { src: "Truck website", field: "photos", url: t.website, when: now }];
   await db.saveTrucks();
-  console.log(`${t.name}: ${pages.size} pages, +${batch.length} photos (${batch.filter((p) => p.kind === "food").length} food)${menuNote}`);
+  console.log(`${t.name}: ${pages.size} pages, +${batch.length} photos (${batch.filter((p) => p.kind === "food").length} food)${infoNote}${menuNote}`);
 }
 await db.saveTrucks();

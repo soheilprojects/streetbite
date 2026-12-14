@@ -66,7 +66,6 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; }
 .map-wrap { flex: 1; position: relative; z-index: 0; isolation: isolate; margin-top: 12px; min-height: 0; }
 #map { position: absolute; inset: 0; background: var(--map); }
 .leaflet-container { font-family: inherit; }
-.leaflet-tile-pane { filter: sepia(.12) contrast(.82) brightness(1.07); }
 .leaflet-control-attribution { font-size: 11px; background: rgba(255,255,255,.8) !important; }
 .leaflet-bar { border: 1px solid var(--line) !important; box-shadow: none !important; border-radius: 12px !important; overflow: hidden; }
 .leaflet-bar a { width: 36px !important; height: 36px !important; line-height: 36px !important; color: var(--ink) !important; border-color: var(--line) !important; }
@@ -272,7 +271,10 @@ body:not([data-view="explore"]) .grab { visibility: hidden; height: 12px; paddin
 /* ---------- desktop ---------- */
 @media (min-width: 960px) {
   body { display: grid; grid-template-columns: 440px 1fr; grid-template-rows: auto auto 1fr; }
-  .top { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); }
+  /* brand | search + location centered on the page | nav */
+  .top { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto auto 1fr; grid-template-areas: none; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); }
+  .top > * { grid-area: auto; }
+  .nav { justify-self: end; }
   .brand { width: 168px; flex-shrink: 0; }
   .search { width: 400px; height: 44px; }
       .picks { margin: 0 -24px; padding: 0 24px; }
@@ -376,9 +378,11 @@ input { caret-color: var(--tomato); }
 /* Floating tooltip (see app.js): never clipped by scrolling panels. */
 .tip::after { display: none; }
 .tipbox { position: fixed; z-index: 2000; max-width: min(260px, calc(100vw - 16px)); padding: 8px 10px; border-radius: 10px; background: var(--ink); color: #fff; font: 400 12px/1.4 "Satoshi", system-ui, sans-serif; pointer-events: none; box-shadow: 0 4px 16px rgb(0 0 0 / .18); }
-/* Slightly softer than the Liberty style's own colors, so the pins stay loudest. */
-.leaflet-tile-pane { filter: saturate(.4) brightness(1.04) hue-rotate(-8deg); }
+
 /* Zoomed out (or crowded): a pin is just its food icon. */
 .pin.compact b, .pin.compact i { display: none; }
 .pin.compact .pin-ico { margin-bottom: 0; width: 30px; height: 30px; padding: 3px; box-shadow: 0 1px 4px rgb(0 0 0 / .2); }
 .pin.compact.open .pin-ico { border-width: 2.5px; }
+
+/* Several trucks at one spot: the pin shows how many more. */
+.pin-more { position: absolute; top: -6px; left: calc(50% + 8px); z-index: 2; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--ink); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; font-style: normal; text-align: center; }
