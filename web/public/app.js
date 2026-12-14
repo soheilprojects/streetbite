@@ -239,7 +239,11 @@ tiles(map, !desktop.matches); // short credit on phones, where it sits under the
 map.createPane("dimPins").style.zIndex = 450;
 map.createPane("routeLine").style.zIndex = 620;
 map.createPane("activePins").style.zIndex = 650;
-const pinLayer = L.layerGroup().addTo(map);
+const pinLayer = L.markerClusterGroup({
+  maxClusterRadius: 44, showCoverageOnHover: false, spiderfyOnMaxZoom: true, spiderfyDistanceMultiplier: 2.2,
+  iconCreateFunction: (c) => L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="cluster" aria-label="${c.getChildCount()} trucks">${c.getChildCount()}</div>` }),
+}).addTo(map);
+const selLayer = L.layerGroup().addTo(map); // the open truck's pin is never folded into a bubble
 let meMarker = null, radiusRing = null, didFit = false, pins = [], pinPts = [];
 
 // Pin: the food icon on top, the truck's name, and a second line that says what the time means.
@@ -248,24 +252,18 @@ function pinWhen(t) {
   if (t.laterToday) return `Today · opens ${t12(t.next.t0)}`;
   return t.next ? `${dateLabel(t.next.t0)} · ${t12(t.next.t0)}` : "";
 }
-const pinHtml = (t, cls, more = 0) => `<div class="pin ${cls}"><img class="pin-ico" src="${catIcon(t.cat[2])}" alt="">${more ? `<em class="pin-more">+${more}</em>` : ""}<b>${esc(t.name)}<small>${esc(more ? `+${more} more trucks here` : pinWhen(t))}</small></b><i></i></div>`;
+const pinHtml = (t, cls) => `<div class="pin ${cls}"><img class="pin-ico" src="${catIcon(t.cat[2])}" alt=""><b>${esc(t.name)}<small>${esc(pinWhen(t))}</small></b><i></i></div>`;
 function drawMap(list) {
   pinLayer.clearLayers();
+  selLayer.clearLayers();
   pins = [];
-  // Breweries host a different truck most days: one pin per spot (the most useful truck), with a count.
-  const bySpot = new Map();
   for (const t of [...list].sort((a, b) => Number(b.id === state.sel) - Number(a.id === state.sel) || byRank(a, b))) {
     if (!t.loc) continue;
-    const k = spotKey(t.loc);
-    if (bySpot.has(k)) { bySpot.get(k).push(t); continue; }
-    bySpot.set(k, [t]);
-  }
-  for (const [t, ...rest] of bySpot.values()) {
     const sel = t.id === state.sel;
     const cls = (sel ? "sel" : t.open ? "open" : t.laterToday ? "" : "later") + (state.sel && !sel ? " dim" : "");
-    const icon = L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: pinHtml(t, cls, rest.length) });
-    const m = L.marker([t.loc.lat, t.loc.lon], { icon, pane: sel ? "activePins" : state.sel ? "dimPins" : "markerPane", zIndexOffset: sel ? 1000 : t.open ? 500 : t.laterToday ? 200 : 0, title: [t, ...rest].map((x) => `${x.name}, ${x.status}`).join("\n"), keyboard: true })
-      .on("click", () => openTruck(t.id)).addTo(pinLayer);
+    const icon = L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: pinHtml(t, cls) });
+    const m = L.marker([t.loc.lat, t.loc.lon], { icon, pane: sel ? "activePins" : state.sel ? "dimPins" : "markerPane", zIndexOffset: sel ? 1000 : t.open ? 500 : t.laterToday ? 200 : 0, title: `${t.name}, ${t.status}`, keyboard: true })
+      .on("click", () => openTruck(t.id)).addTo(sel ? selLayer : pinLayer);
     pins.push({ m, sel, w: Math.max(t.name.length * 7, pinWhen(t).length * 6) + 22 });
   }
   const b = base();
@@ -301,7 +299,9 @@ function declutter() {
     if (full) taken.push(box);
   }
 }
-map.on("zoomend moveend", declutter);
+// The cluster layer re-draws its pins after the map moves, so label them once it's done.
+map.on("zoomend moveend", () => setTimeout(declutter));
+pinLayer.on("animationend spiderfied", declutter);
 
 // ---------- rows ----------
 const saveBtn = (t) => `<button class="save" type="button" data-save="${esc(t.id)}" aria-pressed="${Boolean(state.follows[t.id])}" aria-label="${state.follows[t.id] ? "Unsave" : "Save"} ${esc(t.name)}">${icon("save")}</button>`;
@@ -488,7 +488,8 @@ function whenHtml(t) {
   const s = t.cur || t.next;
   if (!s) return '<span class="muted">No upcoming stops posted</span>';
   const hrs = `${t12(s.t0)}–${t12(s.t1)}`;
-  return t.cur ? `<b class="open-now">Open now</b> ${hrs}` : `<b>${dateLabel(s.t0)}</b> ${hrs}`;
+  const at = s.place ? ` <span class="muted">· ${esc(s.place)}</span>` : "";
+  return t.cur ? `<b class="open-now">Open now</b> ${hrs}${at}` : `<b>${dateLabel(s.t0)}</b> ${hrs}${at}`;
 }
 // Where, said once: the address when the place name is just the street, and why a venue shows up.
 const VENUE = /brew|taproom|hop shop|\bpub\b|public house|tavern|cider|beer|ale ?house|\bbar\b/i;
@@ -533,9 +534,10 @@ function placesHtml(t, stops, mini) {
   if (t.cur && !atUsual(t.cur)) blocks.push(`<div class="where-now">${placeLines(t.cur, `Currently parked at ${esc(t.cur.place)}`)}VERIFIED</div>${mini}`);
   if (usual.length) {
     const here = all.filter(atUsual);
-    blocks.push(`<div class="${blocks.length ? "d-section " : ""}where-now">${usual.map((u, i) => placeLines(u, usual.length > 1 ? `Usual location${u.place ? `: ${esc(u.place)}` : ` ${i + 1}`}` : "Usual location", false)
-      + (u.hours ? `<span class="addr">${esc(u.hours)}</span>` : "")).join("")}VERIFIED</div>${blocks.length ? "" : mini}
-      ${here.length ? `<div class="stops">${stopRows(here, false)}</div>` : ""}`);
+    const one = usual.length === 1;
+    blocks.push(`<div class="${blocks.length ? "d-section " : ""}where-now">${one ? placeLines(usual[0], "Usual location", false) + (usual[0].hours ? `<span class="addr">${esc(usual[0].hours)}</span>` : "")
+      : `<h2>Locations</h2><ul class="locs">${usual.map((u) => `<li>${u.place ? `<b>${esc(u.place)}</b>` : ""}${u.address ? `<span class="addr">${esc(u.place ? stripPlace(u) : u.address)}</span>` : ""}${u.hours ? `<span class="addr">${esc(u.hours)}</span>` : ""}</li>`).join("")}</ul>`}VERIFIED</div>${blocks.length ? "" : mini}
+      ${here.length ? `<div class="stops">${stopRows(here, usual.length > 1)}</div>` : ""}`);
   }
   const others = all.filter((s) => !atUsual(s) && s !== t.cur);
   if (others.length) blocks.push(`<div class="d-section"><div class="sec-head"><h2>${usual.length ? "Special stops" : "Upcoming stops"}</h2>${routeBtn}</div>${blocks.length ? "" : "VERIFIED"}<div class="stops">${stopRows(others, true)}</div></div>${blocks.length ? "" : mini}`);
