@@ -857,7 +857,8 @@ function layoutSheet() {
   document.documentElement.style.setProperty("--head-h", `${Math.round(head)}px`);
   const h = innerHeight - top - $(".tabbar").offsetHeight;
   // full: covers the map; middle: 1.5 trucks; low: just the title line
-  const row = $("#list .row")?.offsetHeight || 108, title = 92;
+  // low stop shows exactly the handle and the title line, nothing of the row below
+  const row = $("#list .row")?.offsetHeight || 108, title = $("#grab").offsetHeight + ($("#view-explore .sheet-head")?.offsetHeight || 44) + 2;
   snaps = [0, Math.max(0, Math.round(h - title - 34 - row * 1.5)), Math.max(0, Math.round(h - title))];
   setY(snaps[snap]);
   setTimeout(() => map.invalidateSize(), 0);

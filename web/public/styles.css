@@ -589,3 +589,27 @@ input { caret-color: var(--tomato); }
   .mp-w1 { display: block; }
   .mp-when > .i { width: 14px; height: 14px; flex-shrink: 0; }
 }
+
+/* ---------- design check (round 8): one type scale, 3 radii, 2 shadows, 44px pin taps ---------- */
+:root { --r: 14px; --r-sheet: 20px; --sh-1: 0 1px 3px rgb(0 0 0 / .16); --sh-2: 0 4px 14px rgb(0 0 0 / .14); }
+/* type */
+.search input, .mp-q, .form input, .pane-card .btn.primary, .btn { font-size: 15px; }
+.row-name, .row.rich .row-name, .where-now b, .pane-card h2, .sheet-head h2 { font-size: 17px; font-weight: 700; }
+.row-sub, .row-src, .cat .lbl, .sc-main span, .sp-row small, .sp-ctx, .chip .n, .card .src, .where-now .src, .g-credit, .d-title .cuisine, .card .addr, .where-now .addr { font-size: 13px; }
+.sc-main b, .pick-name, .stop b, .stop .where, .menu-item, .about, .more, .empty p, .lead, .note p, .info > div { font-size: 15px; }
+.pin b { font-size: 13px; } .pin b small, .tag.special, .d-title .status, .list-sec, .caps { font-size: 11px; letter-spacing: .06em; }
+.list-sec { font-weight: 700; }
+.cat .lbl { font-weight: 500; } .cat[aria-pressed="true"] .lbl { font-weight: 700; }
+.rate .muted, .stop .where span, .sources summary { font-weight: 500; }
+.d-title h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+.row-src { color: var(--muted); }
+/* radius */
+.save, .btn, .form input, .ph, .row:not(.rich) .ph, .ico, .sc-ph, .sp-ic, .pin b, .legend, .cat, .sc-card, .days button { border-radius: var(--r); }
+.sheet, .pane-card { border-radius: var(--r-sheet) var(--r-sheet) 0 0; }
+.chip, .tl-chip, .dist .chip, .fact { border-radius: 999px; }
+/* shadows */
+.cat, .tl-chip, .credit-i::before, .pin-ico, .cluster { box-shadow: var(--sh-1); }
+.mpill, .sc-card, .sc-close { box-shadow: var(--sh-2); }
+/* tap area: map pins answer within 44px */
+.pin-ico { position: relative; }
+.pin-ico::after { content: ""; position: absolute; inset: -7px; }

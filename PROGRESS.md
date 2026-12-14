@@ -70,3 +70,6 @@ See `docs/PRD.md` for phased status. Top gaps: schedule coverage (only 9 of 53 t
 
 ## Round 9 (Dec 14, 2026): one When+Where sheet, 3 list stops, tap a pin
 - Done: search fills the pill (lighter weight); one button "Today / Seattle" opens a single sheet with When then Where. List stops: title only (92px), 1.5 trucks, full; flick velocity picks the stop (>1.5 px/ms goes all the way), drag from the handle or the title line. Phone pin tap opens its card(s) over the map, zooms to 15 and centers the pin above the card, list drops to its title. Minute refresh no longer rebuilds the list or pins unless something changed (photos stopped reloading).
+
+## Round 10 (Dec 14, 2026): design cleanup + low-stop fix
+- Done: chips list other trucks only ("Other trucks here this week"); ease-out sheet motion; no close on a single card; chevron centered. Design cleanup appended at the end of styles.css (type 11/13/15/17/24, weights 500/700, radius 14/20/round, 2 shadows, 44px pin taps). Low list stop is measured from the handle + title so the next section no longer peeks under the title.
