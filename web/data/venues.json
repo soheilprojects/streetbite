@@ -13,5 +13,11 @@
     "name": "Ridgecrest Public House",
     "url": "http://www.ridgecrest.pub/foodtruckcalendarfunctional",
     "address": "520 Northeast 165th Street, Shoreline, WA, 98155"
+  },
+  {
+    "name": "Stoup Brewing Ballard",
+    "url": "https://www.stoupbrewing.com/ballard",
+    "kind": "html",
+    "address": "1108 NW 52nd St, Seattle, WA 98107"
   }
 ]

@@ -117,6 +117,24 @@ ${text}`;
   return (await parse([{ type: "text", text: prompt }], StopsOnly, 8000)).stops;
 }
 
+const Lineup = z.object({
+  isLineup: z.boolean().describe("True only if the page lists which food trucks come on which dates"),
+  venueName: z.string(),
+  venueAddress: z.string().describe("Street address with city, or empty string"),
+  entries: z.array(z.object({ truck: z.string().describe("The food truck's name as written"), date: Stop.shape.date, startTime: Stop.shape.startTime, endTime: Stop.shape.endTime })),
+});
+
+/** A venue's food truck lineup (brewery, market, office park): which truck comes when. */
+export async function extractLineup({ url, text }) {
+  const prompt = `Today is ${today()}. Below is text from ${url}. If it is a Seattle-area venue's food truck lineup
+(a brewery, taproom, market or office park listing which food trucks come on which dates), return the venue and each
+dated entry from today on. Otherwise set isLineup false and return no entries.
+
+PAGE TEXT:
+${text}`;
+  return parse([{ type: "text", text: prompt }], Lineup, 8000);
+}
+
 const PhotoLabels = z.object({
   photos: z.array(z.object({
     index: z.number().int(),

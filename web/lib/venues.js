@@ -52,7 +52,19 @@ export async function calendarEvents(calendarId) {
   return (await fetchCalendarStops(calendarId)).map((s) => ({ title: s.place, start: s.start, end: s.end, address: s.address }));
 }
 
-export const venueEvents = (v) => (v.calendarId ? calendarEvents(v.calendarId) : squarespaceEvents(v.url));
+// Plain HTML lineups need Claude to read; where there's no key (the GitHub refresh job) they're skipped.
+export async function htmlLineupEvents(v) {
+  const { claudeEnabled, extractLineup } = await import("./claude.js");
+  if (!claudeEnabled()) return [];
+  const html = await fetch(v.url, { headers: { "User-Agent": "Mozilla/5.0 StreetBite (food truck finder)" } }).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+  const text = decode(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").slice(0, 40000);
+  if (!text) return [];
+  const read = await extractLineup({ url: v.url, text }).catch(() => null);
+  if (!read?.isLineup) return [];
+  const at = (d, t) => new Date(`${d}T${t || "11:00"}:00-08:00`).toISOString();
+  return read.entries.filter((e) => e.date).map((e) => ({ title: e.truck, start: at(e.date, e.startTime), end: e.endTime ? at(e.date, e.endTime) : null, address: v.address || read.venueAddress }));
+}
+export const venueEvents = (v) => (v.kind === "html" ? htmlLineupEvents(v) : v.calendarId ? calendarEvents(v.calendarId) : squarespaceEvents(v.url));
 
 /** Add every venue's truck events as stops. Returns { added, byTruck: Set of changed truck ids }. */
 export async function addVenueStops(venues, trucksById, log = () => {}) {

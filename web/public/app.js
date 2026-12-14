@@ -284,7 +284,7 @@ function row(t, { rich = false, stop = null } = {}) {
     ${ph ? `<img class="ph" src="${esc(ph.url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ico',innerHTML:'<img src=&quot;${catIcon(t.cat[2])}&quot; alt=&quot;&quot;>'}))">` : `<span class="ico"><img src="${catIcon(t.cat[2])}" alt=""></span>`}
     <div class="row-main">
       <span class="row-name">${esc(t.name)}</span>
-      <span class="row-sub">${ratingChip(t)}${priceOf(t) ? `<b class="price-tag">${priceOf(t)}</b> · ` : ""}${esc((t.cuisines || []).slice(0, 2).join(", ") || "Food truck")}${s ? ` · ${esc(s.place)}` : ""}</span>
+      <span class="row-sub">${ratingChip(t)}${priceOf(t) ? `<b class="price-tag">${priceOf(t)}</b> · ` : ""}${esc((t.cuisines || []).slice(0, 2).join(", ") || "Food truck")}${s ? ` · ${esc(s.place)}${s.lat == null ? " (location TBA)" : ""}` : ""}</span>
       <span class="caps status${open ? " open" : ""}">${esc(status)}</span>
       ${rich && s ? `<span class="row-src">${esc(seenLine(t, s))}</span>` : ""}
     </div>
@@ -445,6 +445,7 @@ function whereHtml(t, s) {
   const main = sameAddr && s.address ? s.address : s.place;
   return `<div class="where-now">${icon("pin")}<div>
     <b>${esc(main)}</b>${!sameAddr ? `<span class="addr">${esc(s.address)}</span>` : ""}
+    ${s.lat == null ? '<span class="why">Location TBA: the truck hasn\'t posted an address for this stop, so it isn\'t on the map yet.</span>' : ""}
     ${venue ? `<span class="why">${esc(t.name)} is parked at ${esc(s.place)} that day. Breweries and bars like this host food trucks so their guests can eat; you can order from the truck and eat inside.</span>` : ""}
     <span class="src">${esc(seenLine(t, s))}${t.dist != null ? ` · ${fmtMi(t.dist)} mi away` : ""}${safeUrl(s.sourceUrl) && !/\.ics/i.test(s.sourceUrl) ? ` · <a href="${esc(s.sourceUrl)}" target="_blank" rel="noopener">check it</a>` : ""}</span>
   </div></div>`;
