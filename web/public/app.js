@@ -848,7 +848,7 @@ window.addEventListener("hashchange", route);
 
 // ---------- phone bottom sheet ----------
 const sheet = $("#sheet");
-let snaps = [0, 0, 0], snap = 1;
+let snaps = [0, 0, 0], snap = 1, titleH = 83;
 function layoutSheet() {
   if (desktop.matches) { setTimeout(() => map.invalidateSize(), 0); return; }
   const explore = state.view === "explore", head = $(".filters").getBoundingClientRect().bottom + 8;
@@ -858,7 +858,9 @@ function layoutSheet() {
   const h = innerHeight - top - $(".tabbar").offsetHeight;
   // full: covers the map; middle: 1.5 trucks; low: just the title line
   // low stop shows exactly the handle and the title line, nothing of the row below
-  const row = $("#list .row")?.offsetHeight || 108, title = $("#grab").offsetHeight + ($("#view-explore .sheet-head")?.offsetHeight || 44) + 2;
+  // measured only when the sheet isn't full: full pads the handle by the header height and would push the low stop up to the middle
+  if (!document.body.classList.contains("sheet-full") && $("#grab").offsetHeight && $("#view-explore .sheet-head")?.offsetHeight) titleH = $("#grab").offsetHeight + $("#view-explore .sheet-head").offsetHeight + 2;
+  const row = $("#list .row")?.offsetHeight || 108, title = titleH;
   snaps = [0, Math.max(0, Math.round(h - title - 34 - row * 1.5)), Math.max(0, Math.round(h - title))];
   setY(snaps[snap]);
   setTimeout(() => map.invalidateSize(), 0);
