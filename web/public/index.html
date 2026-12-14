@@ -23,6 +23,14 @@
     <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
     <span id="loc-label">Seattle</span>
   </button>
+  <div class="mpill">
+    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+    <div class="mp-lines">
+      <button type="button" id="sbtn" class="mp-q" aria-haspopup="dialog"><span id="sbtn-lbl">Search trucks or food</span></button>
+      <button type="button" id="where-btn" class="mp-where" aria-haspopup="dialog"><span id="where-lbl">Seattle · any distance</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    </div>
+    <button type="button" id="when-btn" class="mp-when" aria-haspopup="dialog"><span id="when-lbl">Today</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+  </div>
   <nav class="nav" aria-label="Main">
     <a href="#explore" data-tab="explore"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>Explore</a>
     <a href="#saved" data-tab="saved"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>Saved</a>
@@ -36,7 +44,7 @@
   <div class="subfilters" id="sub" role="group" aria-label="Narrow it down" hidden></div>
 </div>
 
-<div class="map-wrap"><div id="map" aria-label="Map of food trucks"></div></div>
+<div class="map-wrap"><div id="map" aria-label="Map of food trucks"></div><div class="spotcards" id="spotcards" aria-label="Trucks at this spot" hidden></div></div>
 
 <section class="sheet" id="sheet" aria-label="Food trucks">
   <div class="grab" id="grab">
@@ -75,10 +83,37 @@
 
 <nav class="tabbar" aria-label="Main">
   <a href="#explore" data-tab="explore"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>Explore</a>
-  <a href="#today" data-tab="today"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Today</a>
   <a href="#saved" data-tab="saved"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>Saved</a>
   <a href="#profile" data-tab="profile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>Profile</a>
 </nav>
+
+<div class="pane" id="when-pane" role="dialog" aria-modal="true" aria-labelledby="when-h" hidden>
+  <div class="pane-card">
+    <h2 id="when-h">When</h2>
+    <div class="opts" id="when-opts"></div>
+    <div class="days" id="when-days" role="group" aria-label="Pick a day"></div>
+    <button type="button" class="btn primary" data-pane-close data-count>Show trucks</button>
+  </div>
+</div>
+<div class="pane" id="where-pane" role="dialog" aria-modal="true" aria-labelledby="where-h" hidden>
+  <div class="pane-card">
+    <h2 id="where-h">Where to look</h2>
+    <form class="search" id="where-form"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><label class="sr-only" for="where-q">Neighborhood or address</label><input id="where-q" type="search" placeholder="Neighborhood or address" autocomplete="off" enterkeyhint="search"></form>
+    <p class="muted small" id="where-msg" role="status"></p>
+    <div id="where-list"></div>
+    <h3>How far</h3>
+    <div class="dist" id="where-dist" role="group" aria-label="How far"></div>
+    <button type="button" class="btn primary" data-pane-close data-count>Show trucks</button>
+  </div>
+</div>
+<div class="pane full" id="search-pane" role="dialog" aria-modal="true" aria-label="Search" hidden>
+  <form class="sp-head" id="sp-form">
+    <button type="button" class="sp-back" data-pane-close aria-label="Back"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+    <label class="search"><span class="sr-only">Search trucks or food</span><input id="sq" type="search" placeholder="Search trucks or food" autocomplete="off" enterkeyhint="search"></label>
+  </form>
+  <p class="sp-ctx" id="sp-ctx"></p>
+  <div id="sp-results"></div>
+</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>

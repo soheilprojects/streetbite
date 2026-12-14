@@ -24,6 +24,8 @@ const state = {
   view: "explore",
   here: null,
   radius: 0, // miles; 0 = any distance
+  place: null, // a place picked in "Where to look": { label, lat, lon }
+  recent: store.get("recent", []),
   follows: store.get("follows", {}),
   profile: store.get("profile", {}),
 };
@@ -96,7 +98,9 @@ function miles(a, b) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
-const base = () => state.here || state.profile.workLoc || state.profile.homeLoc || null;
+const base = () => state.place || state.here || state.profile.workLoc || state.profile.homeLoc || null;
+const placeName = () => state.place?.label || (state.here ? "Near me" : state.profile.workLoc ? "Near Work" : state.profile.homeLoc ? "Near Home" : "Seattle");
+const geocode = (q) => (q ? fetch("/api/geocode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q }) }).then((r) => r.json()).catch(() => ({})) : Promise.resolve({}));
 const fmtMi = (d) => (d == null ? "" : d < 10 ? d.toFixed(1) : Math.round(d) + "");
 
 // Where a truck is now / next, from its stops.
@@ -190,6 +194,24 @@ function renderFilters() {
   }
   $("#sub").innerHTML = sub;
   $("#sub").hidden = !sub;
+  // Phone: every time filter lives in one "When" menu.
+  const k = whenKey();
+  $("#when-opts").innerHTML = WHEN_OPTS.map(([v, l]) => `<label class="opt"><span>${v === "now" ? '<i class="dot-open"></i>' : ""}${l}</span><input type="radio" name="when" value="${v}"${k === v ? " checked" : ""}></label>`).join("");
+  $("#when-days").innerHTML = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return d; }).map((d, i) => {
+    const v = d.toDateString(), n = all.filter((t) => stopDays(t).includes(v)).length;
+    return `<button type="button" data-day="${esc(v)}" aria-pressed="${k === "day" && state.sub === v}">${i === 0 ? "Today" : DAYS[d.getDay()]}<small>${d.getDate()} · ${n} ${n === 1 ? "truck" : "trucks"}</small></button>`;
+  }).join("");
+}
+const WHEN_OPTS = [["now", "Open now"], ["later", "Later today"], ["today", "Today"], ["week", "This week"], ["all", "All trucks"]];
+const whenKey = () => (state.when === "today" ? state.sub || "today" : state.when === "week" ? (state.sub ? "day" : "week") : "all");
+function whenLabel() {
+  const k = whenKey();
+  return k === "day" ? dateLabel(Date.parse(state.sub)) : WHEN_OPTS.find(([v]) => v === k)[1];
+}
+function setWhen(k) {
+  [state.when, state.sub] = k === "now" || k === "later" ? ["today", k] : [k, ""];
+  state.until = 0;
+  renderFilters(); render();
 }
 
 // ---------- map ----------
@@ -211,7 +233,7 @@ legend.onAdd = () => {
 };
 legend.addTo(map);
 L.control.zoom({ position: "topright" }).addTo(map);
-map.attributionControl.setPosition(desktop.matches ? "bottomright" : "topleft"); // the phone sheet covers the bottom
+map.attributionControl.setPosition(desktop.matches ? "bottomright" : "topright"); // the phone sheet covers the bottom
 // OpenFreeMap's minimal "Positron" map (free, no key), recolored like Google's or Airbnb's light maps:
 // soft green parks, light blue water, white roads, few labels, so the truck pins are what stands out.
 const MAP_COLORS = {
@@ -241,31 +263,69 @@ map.createPane("routeLine").style.zIndex = 620;
 map.createPane("activePins").style.zIndex = 650;
 const pinLayer = L.markerClusterGroup({
   maxClusterRadius: 44, showCoverageOnHover: false, spiderfyOnMaxZoom: true, spiderfyDistanceMultiplier: 2.2,
-  iconCreateFunction: (c) => L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="cluster" aria-label="${c.getChildCount()} trucks">${c.getChildCount()}</div>` }),
+  // A marker can stand for several trucks at one spot (options.n), so count trucks, not markers.
+  iconCreateFunction: (c) => { const n = c.getAllChildMarkers().reduce((a, m) => a + (m.options.n || 1), 0); return L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="cluster" aria-label="${n} trucks">${n}</div>` }); },
 }).addTo(map);
 const selLayer = L.layerGroup().addTo(map); // the open truck's pin is never folded into a bubble
 let meMarker = null, radiusRing = null, didFit = false, pins = [], pinPts = [];
 
 // Pin: the food icon on top, the truck's name, and a second line that says what the time means.
-function pinWhen(t) {
-  if (t.open) return `Today · open till ${t12(t.cur.t1)}`;
-  if (t.laterToday) return `Today · opens ${t12(t.next.t0)}`;
-  return t.next ? `${dateLabel(t.next.t0)} · ${t12(t.next.t0)}` : "";
+function pinWhen(t, s = t.cur || t.next) {
+  if (!s) return "";
+  if (s === t.cur) return `Today · open till ${t12(s.t1)}`;
+  if (sameDay(new Date(s.t0), new Date())) return `Today · opens ${t12(s.t0)}`;
+  return `${dateLabel(s.t0)} · ${t12(s.t0)}`;
 }
-const pinHtml = (t, cls) => `<div class="pin ${cls}"><img class="pin-ico" src="${catIcon(t.cat[2])}" alt=""><b>${esc(t.name)}<small>${esc(pinWhen(t))}</small></b><i></i></div>`;
+const pinHtml = (t, cls, s) => `<div class="pin ${cls}"><img class="pin-ico" src="${catIcon(t.cat[2])}" alt=""><b>${esc(t.name)}<small>${esc(pinWhen(t, s))}</small></b><i></i></div>`;
+// Several trucks at one spot (a brewery hosting a different truck each night): the next one is the pin,
+// and the rest sit under it as day chips you can scroll, so a bare "+6" never hides who is coming.
+let spots = new Map();
+const chipDay = (t, s) => (!s ? "Usually" : s === t.cur ? "Now" : sameDay(new Date(s.t0), new Date()) ? `Today ${t12(s.t0)}` : `${DAYS[new Date(s.t0).getDay()]} ${new Date(s.t0).getDate()}`);
+// A later stop of another truck at a spot on the map, under the current time filter.
+function stopFits(s) {
+  if (state.when === "today") return state.sub !== "now" && sameDay(new Date(s.t0), new Date());
+  if (state.when === "week") return state.sub ? new Date(s.t0).toDateString() === state.sub : s.t0 < Date.now() + 7 * 864e5;
+  return s.t0 < Date.now() + 14 * 864e5;
+}
+function spotHtml(k, g, cls) {
+  const chips = g.items.slice(1).map((x, i) => `<button type="button" class="tl-chip" data-spot="${k}" data-chip="${i + 1}" aria-pressed="false" aria-label="${esc(`${x.t.name}, ${pinWhen(x.t, x.s) || "usual spot"}`)}"><img src="${catIcon(x.t.cat[2])}" alt="">${esc(chipDay(x.t, x.s))}</button>`).join("");
+  return `<div class="spot">${pinHtml(g.items[0].t, cls, g.items[0].s)}<div class="spot-tl" role="group" aria-label="More trucks here">${chips}</div></div>`;
+}
 function drawMap(list) {
   pinLayer.clearLayers();
   selLayer.clearLayers();
   pins = [];
-  for (const t of [...list].sort((a, b) => Number(b.id === state.sel) - Number(a.id === state.sel) || byRank(a, b))) {
-    if (!t.loc) continue;
-    const sel = t.id === state.sel;
-    const cls = (sel ? "sel" : t.open ? "open" : t.laterToday ? "" : "later") + (state.sel && !sel ? " dim" : "");
-    const icon = L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: pinHtml(t, cls) });
-    const m = L.marker([t.loc.lat, t.loc.lon], { icon, pane: sel ? "activePins" : state.sel ? "dimPins" : "markerPane", zIndexOffset: sel ? 1000 : t.open ? 500 : t.laterToday ? 200 : 0, title: `${t.name}, ${t.status}`, keyboard: true })
-      .on("click", () => openTruck(t.id)).addTo(sel ? selLayer : pinLayer);
-    pins.push({ m, sel, w: Math.max(t.name.length * 7, pinWhen(t).length * 6) + 22 });
+  spots = new Map();
+  const sorted = [...list].sort(byRank);
+  for (const t of sorted) {
+    if (!t.loc || t.id === state.sel) continue;
+    const k = spotKey(t.loc);
+    if (!spots.has(k)) spots.set(k, { loc: t.loc, items: [], n: 0 });
+    spots.get(k).items.push({ t, s: t.here });
+    spots.get(k).n++;
   }
+  for (const t of sorted) for (const s of t.upcoming) {
+    const g = s !== t.here && s.lat != null && stopFits(s) && spots.get(spotKey(s));
+    if (g && !g.items.some((x) => x.t.id === t.id && x.s?.t0 === s.t0)) g.items.push({ t, s });
+  }
+  const when = (x) => (!x.s ? 9e15 : x.s === x.t.cur ? 0 : x.s.t0);
+  for (const [k, g] of spots) {
+    g.items.sort((a, b) => when(a) - when(b));
+    const { t, s } = g.items[0];
+    const cls = (s && s === t.cur ? "open" : s && sameDay(new Date(s.t0), new Date()) ? "" : "later") + (state.sel ? " dim" : "");
+    const many = g.items.length > 1;
+    const icon = L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: many ? spotHtml(k, g, cls) : pinHtml(t, cls, s) });
+    const m = L.marker([g.loc.lat, g.loc.lon], { icon, n: g.n, pane: state.sel ? "dimPins" : "markerPane", zIndexOffset: s === t.cur ? 500 : cls.startsWith("later") ? 0 : 200, title: `${t.name}, ${pinWhen(t, s) || t.status}${many ? `, and ${g.items.length - 1} more here` : ""}`, keyboard: true })
+      .on("click", () => openTruck(t.id)).addTo(pinLayer);
+    pins.push({ m, sel: false, w: Math.max(t.name.length * 7, pinWhen(t, s).length * 6, many ? 240 : 0) + 22, h: many ? 44 : 0 });
+  }
+  const selT = state.sel && list.find((t) => t.id === state.sel && t.loc);
+  if (selT) {
+    const m = L.marker([selT.loc.lat, selT.loc.lon], { icon: L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: pinHtml(selT, "sel") }), pane: "activePins", zIndexOffset: 1000, title: `${selT.name}, ${selT.status}`, keyboard: true })
+      .on("click", () => openTruck(selT.id)).addTo(selLayer);
+    pins.unshift({ m, sel: true, w: Math.max(selT.name.length * 7, pinWhen(selT).length * 6) + 22 });
+  }
+  if (spotOpen && !spots.has(spotOpen.k)) closeSpot();
   const b = base();
   if (meMarker) meMarker.remove();
   if (b && state.here) meMarker = L.marker([b.lat, b.lon], { icon: L.divIcon({ className: "", iconSize: [0, 0], html: '<div class="me"></div>' }), interactive: false, title: "You are here" }).addTo(map);
@@ -282,7 +342,8 @@ function fitOnce() {
   if (!pinPts.length) { map.setView(SEATTLE, 12); didFit = true; return; } // late at night nothing in town has a spot
   // clamp: before the sheet settles its top can read 0, and padding taller than the map zooms out to the whole state
   const covered = desktop.matches ? 0 : Math.min(map.getSize().y * 0.55, Math.max(0, innerHeight - 64 - sheet.getBoundingClientRect().top));
-  map.fitBounds(L.latLngBounds(pinPts).pad(0.15), { maxZoom: 14, paddingTopLeft: [16, 16], paddingBottomRight: [16, covered + 16] });
+  const under = desktop.matches ? 16 : $(".filters").getBoundingClientRect().bottom + 8; // the floating search covers the top
+  map.fitBounds(L.latLngBounds(pinPts).pad(0.15), { maxZoom: 14, paddingTopLeft: [16, under], paddingBottomRight: [16, covered + 16] });
   didFit = true;
 }
 // Every pin stays on the map. Zoomed out, pins show just their food icon; zoomed in, they show the name
@@ -293,15 +354,73 @@ function declutter() {
     const el = p.m.getElement();
     if (!el) continue;
     const { x, y } = map.latLngToContainerPoint(p.m.getLatLng());
-    const box = [x - p.w / 2, y - 64, x + p.w / 2, y];
+    const box = [x - p.w / 2, y - 64, x + p.w / 2, y + (p.h || 0)];
     const full = p.sel || (wide && !taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]));
     el.firstElementChild?.classList.toggle("compact", !full);
     if (full) taken.push(box);
   }
+  markChip();
 }
 // The cluster layer re-draws its pins after the map moves, so label them once it's done.
 map.on("zoomend moveend", () => setTimeout(declutter));
 pinLayer.on("animationend spiderfied", declutter);
+
+// Tap a day chip: cards for every truck at that spot, swipeable, starting at the one tapped.
+// The highlighted chip follows the card in front. Each card's small photo swipes through its food.
+let spotOpen = null; // { k: spot key, i: card in front }
+const cardsEl = $("#spotcards");
+function spotCard(x, j) {
+  const t = x.t, ph = photosOf(t).filter((p) => p.s >= 0).slice(0, 5);
+  const when = !x.s ? "Usual spot" : x.s === t.cur ? `Open now · till ${t12(x.s.t1)}` : `${dateLabel(x.s.t0)} · ${t12(x.s.t0)}`;
+  return `<article class="sc-card" data-open="${esc(t.id)}" data-i="${j}">
+    <div class="sc-ph">${ph.length ? `<div class="sc-strip">${ph.map((p) => `<img src="${esc(p.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`).join("")}</div>${ph.length > 1 ? `<span class="sc-dots">${ph.map((_, n) => `<i${n ? "" : ' class="on"'}></i>`).join("")}</span>` : ""}` : `<img class="sc-ico" src="${catIcon(t.cat[2])}" alt="">`}</div>
+    <div class="sc-main"><b>${esc(t.name)}</b><span>${t.rating ? `★ ${t.rating.toFixed(1)} · ` : ""}${esc((t.cuisines || []).slice(0, 2).join(", ") || "Food truck")}</span><span class="caps">${esc(when)}</span></div>
+    <button type="button" class="sc-go" data-open="${esc(t.id)}" aria-label="Open ${esc(t.name)}">${icon("chev")}</button>
+  </article>`;
+}
+function openSpot(k, i) {
+  const g = spots.get(k);
+  if (!g) return;
+  spotOpen = { k, i };
+  cardsEl.innerHTML = `<button type="button" class="sc-close" data-spot-close aria-label="Close">${icon("x")}</button><div class="sc-track">${g.items.map(spotCard).join("")}</div>`;
+  cardsEl.hidden = false;
+  if (!desktop.matches) { snap = 2; setY(snaps[2]); } // drop the list so the cards sit above it
+  const track = cardsEl.querySelector(".sc-track");
+  track.scrollLeft = track.children[i].offsetLeft - track.children[0].offsetLeft;
+  markChip();
+  // Keep the pin and its chips clear of the cards.
+  const y = map.latLngToContainerPoint([g.loc.lat, g.loc.lon]).y, room = cardsEl.offsetTop - 110;
+  if (y > room) map.panBy([0, y - room]);
+}
+function closeSpot() {
+  spotOpen = null;
+  cardsEl.hidden = true;
+  cardsEl.innerHTML = "";
+  markChip();
+}
+function markChip() {
+  document.querySelectorAll(".tl-chip").forEach((c) => c.setAttribute("aria-pressed", String(Boolean(spotOpen) && c.dataset.spot === spotOpen.k && +c.dataset.chip === spotOpen.i)));
+}
+cardsEl.addEventListener("scroll", (e) => {
+  const el = e.target;
+  const step = (el.firstElementChild?.offsetWidth || 1) + (el.classList.contains("sc-track") ? 10 : 0);
+  const i = Math.round(el.scrollLeft / step);
+  if (el.classList.contains("sc-track") && spotOpen && spotOpen.i !== i) { spotOpen.i = i; markChip(); }
+  if (el.classList.contains("sc-strip")) el.nextElementSibling?.querySelectorAll("i").forEach((d, n) => d.classList.toggle("on", n === i));
+}, true);
+// Chips live inside a map marker: catch them before Leaflet does, so a tap opens cards (not the
+// truck page) and a sideways swipe scrolls the chips instead of dragging the map.
+const mapEl = map.getContainer();
+mapEl.addEventListener("click", (e) => {
+  const c = e.target.closest?.("[data-chip]");
+  if (!c) return;
+  e.stopPropagation();
+  openSpot(c.dataset.spot, +c.dataset.chip);
+}, true);
+for (const ev of ["mousedown", "touchstart", "pointerdown", "wheel", "dblclick"]) {
+  mapEl.addEventListener(ev, (e) => { if (e.target.closest?.(".spot-tl")) e.stopPropagation(); }, { capture: true, passive: true });
+}
+map.on("click", closeSpot);
 
 // ---------- rows ----------
 const saveBtn = (t) => `<button class="save" type="button" data-save="${esc(t.id)}" aria-pressed="${Boolean(state.follows[t.id])}" aria-label="${state.follows[t.id] ? "Unsave" : "Save"} ${esc(t.name)}">${icon("save")}</button>`;
@@ -366,6 +485,7 @@ function renderExplore(all) {
     } else html = emptyBox(cat[2], `No ${cat[1].toLowerCase()} trucks yet`, "We haven't found one in Seattle. Try another food type.", `<button class="btn small" data-cat="all">Show all trucks</button>`);
   }
   $("#list").innerHTML = html;
+  document.querySelectorAll("[data-count]").forEach((b) => (b.textContent = `Show ${n} ${n === 1 ? "truck" : "trucks"}`));
   drawMap(list);
 }
 
@@ -670,7 +790,10 @@ function render() {
   }
   if (!selT) lastRouted = null;
   const b = base();
-  $("#loc-label").textContent = state.here ? "Near you" : b ? `Near ${state.profile.workLoc ? "Work" : "Home"}` : "Seattle";
+  $("#loc-label").textContent = state.place ? state.place.label : state.here ? "Near you" : b ? `Near ${state.profile.workLoc ? "Work" : "Home"}` : "Seattle";
+  $("#sbtn-lbl").textContent = state.q ? `“${state.q}”` : "Search trucks or food";
+  $("#where-lbl").textContent = `${placeName()} · ${state.radius ? `${state.radius} mi` : "any distance"}`;
+  $("#when-lbl").textContent = whenLabel();
 }
 
 // ---------- routing ----------
@@ -711,10 +834,10 @@ const sheet = $("#sheet");
 let snaps = [0, 0, 0], snap = 1;
 function layoutSheet() {
   if (desktop.matches) { setTimeout(() => map.invalidateSize(), 0); return; }
-  const top = state.view === "explore" ? $(".map-wrap").getBoundingClientRect().top : $(".top").getBoundingClientRect().bottom + 8;
+  const top = (state.view === "explore" ? $(".filters") : $(".top")).getBoundingClientRect().bottom + 8;
   document.documentElement.style.setProperty("--sheet-top", `${Math.round(top)}px`);
   const h = sheet.getBoundingClientRect().height || innerHeight - top - 64;
-  snaps = [0, Math.round(h * 0.45), Math.max(0, Math.round(h - 132))];
+  snaps = [0, Math.max(0, Math.round(h - 440)), Math.max(0, Math.round(h - 132))]; // middle stop: about 3 trucks in view
   setY(snaps[snap]);
   setTimeout(() => map.invalidateSize(), 0);
 }
@@ -751,6 +874,20 @@ desktop.addEventListener("change", route);
 
 // ---------- events ----------
 document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-spot-close]")) return closeSpot();
+  const pn = e.target.closest(".pane");
+  if (pn && (e.target === pn || e.target.closest("[data-pane-close]"))) return closePane(pn);
+  if (pn && e.target.closest("[data-open]")) closePane(pn); // a truck picked in search
+  const d = e.target.closest("[data-day]");
+  if (d) { state.when = "week"; state.sub = d.dataset.day; state.until = 0; renderFilters(); render(); return; }
+  const di = e.target.closest("[data-dist]");
+  if (di) { setRadius(+di.dataset.dist); renderWhere(); return; }
+  const pl = e.target.closest("[data-place]");
+  if (pl) { pickPlace(pl.dataset.place); return; }
+  const sc = e.target.closest("[data-sp-cat]");
+  if (sc) { state.cat = sc.dataset.spCat; state.q = ""; $("#q").value = ""; closePane($("#search-pane")); renderFilters(); render(); return; }
+  if (e.target.closest("[data-sp-q]")) { $("#sp-form").requestSubmit(); return; }
+  if (e.target.closest("[data-sp-place]")) { lookIn($("#sq").value.trim()); return; }
   const sv = e.target.closest("[data-save]");
   if (sv) { e.stopPropagation(); return toggleSave(sv.dataset.save); }
   const c = e.target.closest("[data-cat]");
@@ -760,16 +897,109 @@ document.addEventListener("click", (e) => {
   const sb = e.target.closest("[data-sub]");
   if (sb) { state.sub = state.sub === sb.dataset.sub ? "" : sb.dataset.sub; state.until = 0; renderFilters(); render(); return; }
   if (e.target.closest("[data-route]")) { state.route = !state.route; lastRouted = null; render(); return; }
-  if (e.target.closest("[data-clear]")) { state.q = ""; $("#q").value = ""; render(); return; }
+  if (e.target.closest("[data-clear]")) { state.q = ""; $("#q").value = ""; $("#sq").value = ""; render(); return; }
   if (e.target.closest("[data-close]")) return closeTruck();
   const o = e.target.closest("[data-open]");
   if (o) openTruck(o.dataset.open);
 });
 document.addEventListener("keydown", (e) => {
+  const pane = document.querySelector(".pane:not([hidden])");
+  if (e.key === "Escape" && pane) return closePane(pane);
+  if (e.key === "Escape" && spotOpen) return closeSpot();
   if (e.key === "Escape" && state.sel) closeTruck();
   if ((e.key === "Enter" || e.key === " ") && e.target.matches?.(".row[data-open]")) { e.preventDefault(); e.target.click(); }
 });
-document.addEventListener("change", (e) => { if (e.target.id === "until") { state.until = +e.target.value; render(); } });
+document.addEventListener("change", (e) => {
+  if (e.target.id === "until") { state.until = +e.target.value; render(); }
+  if (e.target.name === "when") setWhen(e.target.value);
+});
+
+// ---------- phone: search, when and where panes ----------
+function openPane(id) {
+  const p = $(id);
+  p.hidden = false;
+  // Search opens the keyboard; the menus just take focus, so a phone keyboard doesn't cover them.
+  const f = p.querySelector("#sq") || p.querySelector("h2");
+  if (f.tagName === "H2") f.setAttribute("tabindex", "-1");
+  f.focus({ preventScroll: true });
+}
+function closePane(p) { p.hidden = true; }
+$("#when-btn").onclick = () => openPane("#when-pane");
+$("#where-btn").onclick = () => { renderWhere(); openPane("#where-pane"); };
+$("#sbtn").onclick = () => { $("#sq").value = state.q; renderSearch(); openPane("#search-pane"); };
+
+function renderWhere() {
+  const opt = (v, label, on) => `<button type="button" class="opt" data-place="${v}"><span>${label}</span>${on ? '<b aria-label="Selected">✓</b>' : ""}</button>`;
+  $("#where-list").innerHTML = [
+    opt("me", `${icon("nav")}Use my location`, !state.place && state.here),
+    state.profile.homeLoc ? opt("home", "Home", state.place?.label === "Home") : "",
+    state.profile.workLoc ? opt("work", "Work", state.place?.label === "Work") : "",
+    ...state.recent.map((r, i) => opt(`r${i}`, esc(r.label), state.place?.label === r.label)),
+  ].join("");
+  $("#where-dist").innerHTML = [1, 3, 5, 10, 0].map((n) => `<button type="button" class="chip" data-dist="${n}" aria-pressed="${state.radius === n}">${n ? `${n} mi` : "Any"}</button>`).join("");
+}
+function setPlace(p) {
+  state.place = p;
+  render();
+  if (p) map.fitBounds(radiusRing ? radiusRing.getBounds() : L.latLng(p.lat, p.lon).toBounds(2500), { ...pads(), maxZoom: 15 });
+}
+// The part of the map you can actually see: on a phone the search bar and the list cover some of it.
+function pads() {
+  if (desktop.matches) return { padding: [16, 16] };
+  const covered = Math.max(0, innerHeight - 64 - sheet.getBoundingClientRect().top);
+  return { paddingTopLeft: [16, $(".filters").getBoundingClientRect().bottom + 8], paddingBottomRight: [16, covered + 16] };
+}
+function pickPlace(v) {
+  if (v === "me") { state.place = null; locate(() => { map.setView([state.here.lat, state.here.lon], 13); renderWhere(); }); }
+  else setPlace(v === "home" ? { label: "Home", ...state.profile.homeLoc } : v === "work" ? { label: "Work", ...state.profile.workLoc } : state.recent[+v.slice(1)]);
+  renderWhere();
+}
+// A typed neighborhood or address: find it, remember it, and look there.
+async function lookIn(q) {
+  if (!q) return;
+  const msg = $("#where-msg");
+  msg.textContent = "Finding it on the map…";
+  const g = await geocode(q.includes("Seattle") || /\d/.test(q) ? q : `${q}, Seattle`);
+  if (!g.lat) { msg.textContent = `Couldn't find “${q}”. Try a fuller address.`; return; }
+  msg.textContent = "";
+  const p = { label: q.replace(/^./, (c) => c.toUpperCase()), lat: g.lat, lon: g.lon };
+  state.recent = [p, ...state.recent.filter((r) => r.label.toLowerCase() !== p.label.toLowerCase())].slice(0, 3);
+  store.set("recent", state.recent);
+  setPlace(p);
+  closePane($("#search-pane"));
+  renderWhere();
+}
+$("#where-form").onsubmit = (e) => { e.preventDefault(); lookIn($("#where-q").value.trim()); $("#where-q").value = ""; };
+
+// Search finds food and trucks; a place only when you ask for it ("Look in Ballard").
+function renderSearch() {
+  const q = $("#sq").value.trim().toLowerCase();
+  $("#sp-ctx").textContent = `${placeName()} · ${state.radius ? `${state.radius} mi` : "any distance"} · ${whenLabel()}`;
+  if (!q) { $("#sp-results").innerHTML = '<p class="sp-hint">Try tacos, a truck name like Paparepas, or a dish.</p>'; return; }
+  const all = (state.trucks || []).map(decorate);
+  const hay = (t) => [t.name, ...(t.cuisines || []), ...(t.menu || []).map((m) => m.item)].join(" ").toLowerCase();
+  const hits = all.filter((t) => hay(t).includes(q)).sort(byRank);
+  const foods = CATS.slice(1).filter((c) => c[1].toLowerCase().includes(q) || c[3].test(q));
+  const row = (attrs, img, title, sub) => `<button type="button" class="sp-row" ${attrs}><span class="sp-ic">${img}</span><span><b>${title}</b><small>${sub}</small></span></button>`;
+  const img = (f) => `<img src="${catIcon(f)}" alt="">`;
+  let html = "";
+  if (foods.length || hits.length) {
+    html += '<h3 class="sp-sec">Food</h3>';
+    html += foods.map((c) => { const n = all.filter((t) => inCat(t, c)).length; return row(`data-sp-cat="${c[0]}"`, img(c[2]), c[1], `${n} ${n === 1 ? "truck" : "trucks"}`); }).join("");
+    if (hits.length) html += row("data-sp-q", img("truck"), `Everything with “${esc(q)}”`, `${hits.length} ${hits.length === 1 ? "truck" : "trucks"}`);
+  }
+  if (hits.length) html += '<h3 class="sp-sec">Trucks</h3>' + hits.slice(0, 8).map((t) => row(`data-open="${esc(t.id)}"`, img(t.cat[2]), esc(t.name), esc(`${(t.cuisines || []).slice(0, 2).join(", ") || "Food truck"} · ${t.status}`))).join("");
+  html += '<h3 class="sp-sec">Places</h3>' + row("data-sp-place", icon("pin"), `Look in “${esc(q)}”`, "Show trucks near this place instead");
+  $("#sp-results").innerHTML = html;
+}
+$("#sq").addEventListener("input", renderSearch);
+$("#sp-form").onsubmit = (e) => {
+  e.preventDefault();
+  state.q = $("#sq").value.trim();
+  $("#q").value = state.q;
+  closePane($("#search-pane"));
+  if (state.view !== "explore") location.hash = "#explore"; else render();
+};
 $("#q").addEventListener("input", (e) => {
   state.q = e.target.value;
   if (state.view !== "explore") location.hash = "#explore"; else render();
@@ -796,8 +1026,8 @@ function setRadius(mi) {
   state.radius = mi;
   $("#radius").value = String(mi);
   $("#near-btn").setAttribute("aria-pressed", String(mi > 0));
-  const frame = () => { render(); if (radiusRing) map.fitBounds(radiusRing.getBounds(), { padding: [16, 16] }); };
-  if (mi && !state.here) locate(frame); else frame();
+  const frame = () => { render(); if (radiusRing) map.fitBounds(radiusRing.getBounds(), pads()); };
+  if (mi && !state.here && !state.place) locate(frame); else frame();
 }
 $("#near-btn").onclick = () => setRadius(state.radius ? 0 : 3);
 $("#radius").onchange = (e) => setRadius(+e.target.value);
@@ -812,8 +1042,7 @@ pf.onsubmit = async (e) => {
   const msg = $("#profile-msg");
   msg.textContent = "Finding your places on the map…";
   const p = { ...state.profile, home: pf.home.value.trim(), work: pf.work.value.trim() };
-  const geo = async (q) => (q ? fetch("/api/geocode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q }) }).then((r) => r.json()).catch(() => ({})) : {});
-  const [h, w] = await Promise.all([geo(p.home), geo(p.work)]);
+  const [h, w] = await Promise.all([geocode(p.home), geocode(p.work)]);
   p.homeLoc = h.lat ? h : null;
   p.workLoc = w.lat ? w : null;
   state.profile = p;

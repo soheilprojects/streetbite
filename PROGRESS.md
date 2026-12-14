@@ -57,3 +57,9 @@ See `docs/PRD.md` for phased status. Top gaps: schedule coverage (only 9 of 53 t
 - Done: usual locations from truck sites (`usual_spots` column, `enrich-sites.js` reads location/contact pages, www/bare host fix); 5-day refresh runs `enrich-sites.js --stale` (needs ANTHROPIC_API_KEY GitHub secret, added); map is recolored OpenFreeMap Positron, one pin per spot with +N; "Next stop" removed; Today removed from top nav.
 - Coverage: 29 usual spots, 46 menus, 67 food photos, 46 catering of 70 trucks.
 - Open: 17 trucks have no website (Instagram/Facebook only); 6 sites block bots (Caravan Crepes, CheBogz, Tacos El Tajin, Taqueria Vela, NaanSense, WiseGuy), Soheil to decide on reading them via Tavily; phone-size check of the new map and truck page not done.
+
+## Round 7 (Dec 14, 2026): phone layout + same-spot pins
+- Done (mockups: https://claude.ai/artifact/CpQ12KuhYogDTvaCYA5Emb, picked by Soheil): phone gets a floating search bar (top line opens a search screen with Food / Trucks / "Look in <place>"; second line opens "Where to look" with address, my location, recent places, distance), a "When" button (one menu for open now, later today, today, this week, a day, all), and a row of small square food tiles. No Filters button. Map is full screen; the list's middle stop shows ~3 trucks. Today tab removed from the bottom nav. Desktop layout unchanged.
+- Map: trucks at one spot (same 4-decimal lat/lon) become one pin: the next truck, with day chips under it for the others (including later stops of other trucks there that fit the time filter). Tapping a chip opens swipeable preview cards (small photo carousel with dots); the chip highlight follows the card. Soft radial blur behind the spot. Cluster bubbles count trucks, not markers.
+- Key code: app.js drawMap/spotHtml/openSpot/markChip, renderWhere/lookIn/renderSearch, WHEN_OPTS/setWhen; styles.css end of file (phone media query).
+- Open: 6 bot-blocking truck sites (Tavily fallback?) still unanswered.
