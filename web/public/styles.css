@@ -576,3 +576,16 @@ input { caret-color: var(--tomato); }
 }
 .pane-card > * { flex-shrink: 0; }
 .pane-card > .btn.primary:last-child { margin-top: 12px; }
+.sc-track.one .sc-card { flex-basis: 100%; max-width: 420px; }
+/* the list follows the throw: fast start, soft landing (ease-in-out read as a pause after letting go) */
+@media (max-width: 959px) {
+  body[data-view="explore"] .sheet { transition: transform .32s cubic-bezier(.22,1,.36,1), border-radius .32s; }
+  body[data-view="explore"] .grab { transition: padding-top .32s cubic-bezier(.22,1,.36,1); }
+  .credit-i { transition: top .32s cubic-bezier(.22,1,.36,1), opacity .2s; }
+}
+@media (max-width: 959px) {
+  .mp-when { flex-direction: row; align-items: center; gap: 6px; }
+  .mp-wl { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+  .mp-w1 { display: block; }
+  .mp-when > .i { width: 14px; height: 14px; flex-shrink: 0; }
+}

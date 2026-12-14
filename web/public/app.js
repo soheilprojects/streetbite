@@ -294,7 +294,7 @@ function stopFits(s) {
 }
 function spotHtml(k, g, cls) {
   const chips = g.items.slice(1).map((x, i) => `<button type="button" class="tl-chip" data-spot="${k}" data-chip="${i + 1}" aria-pressed="false" aria-label="${esc(`${x.t.name}, ${pinWhen(x.t, x.s) || "usual spot"}`)}"><img src="${catIcon(x.t.cat[2])}" alt="">${esc(chipDay(x.t, x.s))}</button>`).join("");
-  return `<div class="spot">${pinHtml(g.items[0].t, cls, g.items[0].s)}<span class="spot-ttl" aria-hidden="true">More here this week</span><div class="spot-tl" role="group" aria-label="More trucks here this week">${chips}</div></div>`;
+  return `<div class="spot">${pinHtml(g.items[0].t, cls, g.items[0].s)}<span class="spot-ttl" aria-hidden="true">Other trucks here this week</span><div class="spot-tl" role="group" aria-label="Other trucks here this week">${chips}</div></div>`;
 }
 let lastListHtml = "", lastMapSig = "";
 function drawMap(list) {
@@ -316,7 +316,7 @@ function drawMap(list) {
   }
   for (const t of sorted) for (const s of t.upcoming) {
     const g = s !== t.here && s.lat != null && stopFits(s) && spots.get(spotKey(s));
-    if (g && !g.items.some((x) => x.t.id === t.id && x.s?.t0 === s.t0)) g.items.push({ t, s });
+    if (g && !g.items.some((x) => x.t.id === t.id)) g.items.push({ t, s }); // chips are other trucks: one each, its next visit
   }
   const when = (x) => (!x.s ? 9e15 : x.s === x.t.cur ? 0 : x.s.t0);
   for (const [k, g] of spots) {
@@ -392,7 +392,7 @@ function openSpot(k, i, center) {
   const g = spots.get(k);
   if (!g) return;
   spotOpen = { k, i };
-  cardsEl.innerHTML = `<button type="button" class="sc-close" data-spot-close aria-label="Close">${icon("x")}</button><div class="sc-track">${g.items.map(spotCard).join("")}</div>`;
+  cardsEl.innerHTML = `${g.items.length > 1 ? `<button type="button" class="sc-close" data-spot-close aria-label="Close">${icon("x")}</button>` : ""}<div class="sc-track${g.items.length > 1 ? "" : " one"}">${g.items.map(spotCard).join("")}</div>`;
   cardsEl.hidden = false;
   if (!desktop.matches) { snap = 2; setY(snaps[2]); } // drop the list so the cards sit above it
   const track = cardsEl.querySelector(".sc-track");
