@@ -558,3 +558,21 @@ input { caret-color: var(--tomato); }
 .detail .fact { height: 36px; }
 .detail .where-now .addr, .detail .menu-item .mi-name, .detail .menu-item .price { font-size: 15px; }
 .detail .src, .detail .src a { font-size: 13px; }
+
+/* round 7: search fills the bar; one When + Where button */
+@media (max-width: 959px) {
+  .mp-q { flex: 1; min-width: 0; height: 56px; border: 0; background: none; padding: 0; text-align: left; font-size: 16px; font-weight: 500; color: var(--ink-2); }
+  .mp-q span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mp-when { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; height: 46px; max-width: 46%; padding: 0 14px; line-height: 1.15; }
+  .mp-w1 { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; }
+  .mp-w2 { max-width: 100%; font-size: 11px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #view-explore .sheet-head { touch-action: none; cursor: grab; }
+}
+.pane-card .pane-h2 { margin-top: 10px; }
+.pane-card > .btn.primary:last-child { position: sticky; bottom: 0; box-shadow: 0 -12px 12px var(--paper); }
+@media (max-width: 959px) {
+  .spotcards { bottom: 104px; } /* just above the list's title line */
+  body:has(#spotcards:not([hidden])) .credit-i { display: none; }
+}
+.pane-card > * { flex-shrink: 0; }
+.pane-card > .btn.primary:last-child { margin-top: 12px; }

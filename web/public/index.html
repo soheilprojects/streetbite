@@ -25,11 +25,8 @@
   </button>
   <div class="mpill">
     <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-    <div class="mp-lines">
-      <button type="button" id="sbtn" class="mp-q" aria-haspopup="dialog"><span id="sbtn-lbl">Search trucks or food</span></button>
-      <button type="button" id="where-btn" class="mp-where" aria-haspopup="dialog"><span id="where-lbl">Seattle · any distance</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-    </div>
-    <button type="button" id="when-btn" class="mp-when" aria-haspopup="dialog"><span id="when-lbl">Today</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    <button type="button" id="sbtn" class="mp-q" aria-haspopup="dialog"><span id="sbtn-lbl">Search trucks or food</span></button>
+    <button type="button" id="when-btn" class="mp-when" aria-haspopup="dialog"><span class="mp-w1"><span id="when-lbl">Today</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="mp-w2" id="where-lbl">Seattle · any distance</span></button>
   </div>
   <nav class="nav" aria-label="Main">
     <a href="#explore" data-tab="explore"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>Explore</a>
@@ -92,12 +89,7 @@
     <h2 id="when-h">When</h2>
     <div class="opts" id="when-opts"></div>
     <div class="days" id="when-days" role="group" aria-label="Pick a day"></div>
-    <button type="button" class="btn primary" data-pane-close data-count>Show trucks</button>
-  </div>
-</div>
-<div class="pane" id="where-pane" role="dialog" aria-modal="true" aria-labelledby="where-h" hidden>
-  <div class="pane-card">
-    <h2 id="where-h">Where to look</h2>
+    <h2 id="where-h" class="pane-h2">Where</h2>
     <form class="search" id="where-form"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><label class="sr-only" for="where-q">Neighborhood or address</label><input id="where-q" type="search" placeholder="Neighborhood or address" autocomplete="off" enterkeyhint="search"></form>
     <p class="muted small" id="where-msg" role="status"></p>
     <div id="where-list"></div>

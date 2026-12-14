@@ -296,7 +296,12 @@ function spotHtml(k, g, cls) {
   const chips = g.items.slice(1).map((x, i) => `<button type="button" class="tl-chip" data-spot="${k}" data-chip="${i + 1}" aria-pressed="false" aria-label="${esc(`${x.t.name}, ${pinWhen(x.t, x.s) || "usual spot"}`)}"><img src="${catIcon(x.t.cat[2])}" alt="">${esc(chipDay(x.t, x.s))}</button>`).join("");
   return `<div class="spot">${pinHtml(g.items[0].t, cls, g.items[0].s)}<span class="spot-ttl" aria-hidden="true">More here this week</span><div class="spot-tl" role="group" aria-label="More trucks here this week">${chips}</div></div>`;
 }
+let lastListHtml = "", lastMapSig = "";
 function drawMap(list) {
+  // The minute refresh redraws only when a pin would change; redrawing reloads every pin.
+  const b0 = base(), sig = [state.sel, state.radius, b0?.lat, b0?.lon, state.here?.lat, ...list.map((t) => `${t.id}|${t.loc?.lat}|${t.status}|${t.cur?.t0}|${t.upcoming[0]?.t0}|${t.upcoming.length}`)].join(",");
+  if (sig === lastMapSig) return;
+  lastMapSig = sig;
   pinLayer.clearLayers();
   selLayer.clearLayers();
   pins = [];
@@ -321,7 +326,7 @@ function drawMap(list) {
     const many = g.items.length > 1;
     const icon = L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: many ? spotHtml(k, g, cls) : pinHtml(t, cls, s) });
     const m = L.marker([g.loc.lat, g.loc.lon], { icon, n: g.n, pane: state.sel ? "dimPins" : "markerPane", zIndexOffset: s === t.cur ? 500 : cls.startsWith("later") ? 0 : 200, title: `${t.name}, ${pinWhen(t, s) || t.status}${many ? `, and ${g.items.length - 1} more here` : ""}`, keyboard: true })
-      .on("click", () => openTruck(t.id)).addTo(pinLayer);
+      .on("click", () => (desktop.matches ? openTruck(t.id) : openSpot(k, 0, true))).addTo(pinLayer);
     pins.push({ m, sel: false, w: Math.max(t.name.length * 7, pinWhen(t, s).length * 6, many ? 240 : 0) + 22, h: many ? 44 : 0 });
   }
   const selT = state.sel && list.find((t) => t.id === state.sel && t.loc);
@@ -383,7 +388,7 @@ function spotCard(x, j) {
     <button type="button" class="sc-go" data-open="${esc(t.id)}" aria-label="Open ${esc(t.name)}">${icon("chev")}</button>
   </article>`;
 }
-function openSpot(k, i) {
+function openSpot(k, i, center) {
   const g = spots.get(k);
   if (!g) return;
   spotOpen = { k, i };
@@ -393,6 +398,13 @@ function openSpot(k, i) {
   const track = cardsEl.querySelector(".sc-track");
   track.scrollLeft = track.children[i].offsetLeft - track.children[0].offsetLeft;
   markChip();
+  if (center) {
+    // Phone pin tap: zoom in enough for the pin to show its name, centered above the card.
+    const z = Math.max(map.getZoom(), 15), pt = map.project([g.loc.lat, g.loc.lon], z);
+    const mid = ($(".filters").getBoundingClientRect().bottom + cardsEl.getBoundingClientRect().top) / 2, off = map.getSize().y / 2 - mid + 30;
+    map.setView(map.unproject(pt.add([0, off]), z), z);
+    return;
+  }
   // Keep the pin and its chips clear of the cards.
   const y = map.latLngToContainerPoint([g.loc.lat, g.loc.lon]).y, room = cardsEl.offsetTop - 110;
   if (y > room) map.panBy([0, y - room]);
@@ -489,7 +501,7 @@ function renderExplore(all) {
       html = emptyBox(cat[2], `No ${state.cat === "all" ? "trucks" : cat[1].toLowerCase()}${whenText}`, "Only some trucks post schedules we can read, so quiet times look emptier than they are.", `<button class="btn small" data-when="${next[0]}">See ${next[1]}</button>`);
     } else html = emptyBox(cat[2], `No ${cat[1].toLowerCase()} trucks yet`, "We haven't found one in Seattle. Try another food type.", `<button class="btn small" data-cat="all">Show all trucks</button>`);
   }
-  $("#list").innerHTML = html;
+  if (html !== lastListHtml) $("#list").innerHTML = lastListHtml = html; // rebuilding reloads every photo
   document.querySelectorAll("[data-count]").forEach((b) => (b.textContent = `Show ${n} ${n === 1 ? "truck" : "trucks"}`));
   drawMap(list);
 }
@@ -797,7 +809,7 @@ function render() {
   const b = base();
   $("#loc-label").textContent = state.place ? state.place.label : state.here ? "Near you" : b ? `Near ${state.profile.workLoc ? "Work" : "Home"}` : "Seattle";
   $("#sbtn-lbl").textContent = state.q ? `“${state.q}”` : "Search trucks or food";
-  $("#where-lbl").textContent = `${placeName()} · ${state.radius ? `${state.radius} mi` : "any distance"}`;
+  $("#where-lbl").textContent = state.radius ? `${placeName()} · ${state.radius} mi` : placeName();
   $("#when-lbl").textContent = whenLabel();
 }
 
@@ -844,8 +856,9 @@ function layoutSheet() {
   document.documentElement.style.setProperty("--sheet-top", `${Math.round(top)}px`);
   document.documentElement.style.setProperty("--head-h", `${Math.round(head)}px`);
   const h = innerHeight - top - $(".tabbar").offsetHeight;
-  // full: covers the map, the search sits on it; middle: 2 trucks in view; low: just the title
-  snaps = [0, Math.max(0, Math.round(h - 360)), Math.max(0, Math.round(h - 132))];
+  // full: covers the map; middle: 1.5 trucks; low: just the title line
+  const row = $("#list .row")?.offsetHeight || 108, title = 92;
+  snaps = [0, Math.max(0, Math.round(h - title - 34 - row * 1.5)), Math.max(0, Math.round(h - title))];
   setY(snaps[snap]);
   setTimeout(() => map.invalidateSize(), 0);
 }
@@ -854,28 +867,39 @@ function setY(y) {
   document.body.classList.toggle("sheet-full", !desktop.matches && state.view === "explore" && y < 8);
   $("#handle").setAttribute("aria-label", snap === 0 ? "Collapse list" : "Expand list");
 }
+// Drag from the handle or the title line. A flick moves one stop that way (a hard one goes all the way);
+// a slow drag lands on the nearest stop.
 let drag = null;
-$("#grab").addEventListener("pointerdown", (e) => {
-  if (desktop.matches || state.view !== "explore") return;
-  drag = { y0: e.clientY, from: snaps[snap], moved: false };
+const dragZone = (e) => e.target.closest("#grab, #view-explore .sheet-head");
+sheet.addEventListener("pointerdown", (e) => {
+  if (desktop.matches || state.view !== "explore" || !dragZone(e) || e.button > 0) return;
+  drag = { y0: e.clientY, from: snaps[snap], moved: false, pts: [[e.timeStamp, e.clientY]] };
   sheet.classList.add("dragging");
-  $("#grab").setPointerCapture(e.pointerId);
+  sheet.setPointerCapture(e.pointerId);
 });
-$("#grab").addEventListener("pointermove", (e) => {
+sheet.addEventListener("pointermove", (e) => {
   if (!drag) return;
   const dy = e.clientY - drag.y0;
   if (Math.abs(dy) > 4) drag.moved = true;
+  drag.pts.push([e.timeStamp, e.clientY]);
+  if (drag.pts.length > 6) drag.pts.shift();
   setY(Math.min(snaps[2], Math.max(0, drag.from + dy)));
 });
-$("#grab").addEventListener("pointerup", (e) => {
+const endDrag = (e) => {
   if (!drag) return;
   sheet.classList.remove("dragging");
   const y = Math.min(snaps[2], Math.max(0, drag.from + e.clientY - drag.y0));
-  if (!drag.moved) snap = snap === 0 ? 2 : snap - 1; // tap: peek → half → full → peek
+  const [t0, y0] = drag.pts.find((p) => e.timeStamp - p[0] < 120) || drag.pts[0];
+  const v = e.timeStamp > t0 ? (e.clientY - y0) / (e.timeStamp - t0) : 0; // px/ms, + is down
+  if (!drag.moved) snap = snap === 0 ? 2 : snap - 1; // tap: low → middle → full → low
+  else if (Math.abs(v) > 1.5) snap = v < 0 ? 0 : 2;
+  else if (Math.abs(v) > 0.3) { const i = v < 0 ? snaps.findLastIndex((s) => s < y - 4) : snaps.findIndex((s) => s > y + 4); snap = i < 0 ? (v < 0 ? 0 : 2) : i; }
   else snap = snaps.reduce((best, s, i) => (Math.abs(s - y) < Math.abs(snaps[best] - y) ? i : best), 0);
   drag = null;
   setY(snaps[snap]);
-});
+};
+sheet.addEventListener("pointerup", endDrag);
+sheet.addEventListener("pointercancel", endDrag);
 addEventListener("resize", layoutSheet);
 // A mouse wheel scrolls the category row sideways on desktop.
 $("#cats").addEventListener("wheel", (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.currentTarget.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
@@ -940,8 +964,7 @@ function closePane(p) {
   const done = (e) => { if (e.target !== p) return; p.removeEventListener("animationend", done); p.hidden = true; p.classList.remove("closing"); };
   p.addEventListener("animationend", done);
 }
-$("#when-btn").onclick = () => openPane("#when-pane");
-$("#where-btn").onclick = () => { renderWhere(); openPane("#where-pane"); };
+$("#when-btn").onclick = () => { renderWhere(); openPane("#when-pane"); };
 $("#sbtn").onclick = () => { $("#sq").value = state.q; renderSearch(); openPane("#search-pane"); };
 
 function renderWhere() {
