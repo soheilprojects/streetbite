@@ -73,3 +73,6 @@ See `docs/PRD.md` for phased status. Top gaps: schedule coverage (only 9 of 53 t
 
 ## Round 10 (Dec 14, 2026): design cleanup + low-stop fix
 - Done: chips list other trucks only ("Other trucks here this week"); ease-out sheet motion; no close on a single card; chevron centered. Design cleanup appended at the end of styles.css (type 11/13/15/17/24, weights 500/700, radius 14/20/round, 2 shadows, 44px pin taps). Low list stop is measured from the handle + title so the next section no longer peeks under the title.
+
+## Round 11 (Dec 15, 2026): route on the phone
+- Done: phone card has "Route this week · N stops"; truck page has "See on map". Both turn the list into that truck's week (state.trip, renderTrip in app.js): dashed route, numbered pins, tap a row or pin to move to that stop, back arrow restores the list and the map view. Desktop unchanged.

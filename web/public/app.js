@@ -20,6 +20,8 @@ const state = {
   sub: "", // today: "now" | "later"; week: a day's toDateString()
   until: 0, // open now: open at least until this hour
   route: true,
+  trip: null, // phone: a truck's week shown as the list, with its route on the map
+  tripStop: 0,
   sel: null,
   view: "explore",
   here: null,
@@ -386,6 +388,7 @@ function spotCard(x, j) {
     <div class="sc-ph">${ph.length ? `<div class="sc-strip">${ph.map((p) => `<img src="${esc(p.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`).join("")}</div>${ph.length > 1 ? `<span class="sc-dots">${ph.map((_, n) => `<i${n ? "" : ' class="on"'}></i>`).join("")}</span>` : ""}` : `<img class="sc-ico" src="${catIcon(t.cat[2])}" alt="">`}</div>
     <div class="sc-main"><b>${esc(t.name)}</b><span>${t.rating ? `★ ${t.rating.toFixed(1)} · ` : ""}${esc((t.cuisines || []).slice(0, 2).join(", ") || "Food truck")}</span><span class="caps">${esc(when)}</span></div>
     <button type="button" class="sc-go" data-open="${esc(t.id)}" aria-label="Open ${esc(t.name)}">${icon("chev")}</button>
+    ${!desktop.matches && routeSpots(t) > 1 ? `<button type="button" class="sc-trip" data-trip="${esc(t.id)}">Route this week · ${routeStops(t).length} stops<span aria-hidden="true">›</span></button>` : ""}
   </article>`;
 }
 function openSpot(k, i, center) {
@@ -598,6 +601,43 @@ function drawRoute(layer, t) {
   return pts.length ? pts : t.past.filter(at).slice(-6).map((s) => [s.lat, s.lon]);
 }
 const routeLayer = L.layerGroup().addTo(map);
+
+// Phone itinerary: the list becomes one truck's week, each stop numbered by its spot, the same numbers on the map.
+let tripDrawn = "", tripView = null;
+function renderTrip(t) {
+  const stops = routeStops(t), order = [...new Set(stops.map(spotKey))];
+  const num = (s) => order.indexOf(spotKey(s)) + 1, sel = stops[state.tripStop] || stops[0];
+  $("#list").innerHTML = lastListHtml = `<div class="trip-head"><button type="button" class="trip-back" data-trip-back aria-label="Back to all trucks">${icon("chev")}</button><h2>${esc(t.name)} this week</h2></div>` +
+    stops.map((s, i) => `<button type="button" class="trip-row${s === sel ? " on" : ""}" data-trip-stop="${i}"><span class="trip-n">${num(s)}</span><span class="trip-main"><b>${esc(dateLabel(s.t0))}</b><span>${esc(s.place || "")}</span></span><span class="trip-t">${esc(t12(s.t0))}</span></button>`).join("");
+  const key = `${t.id}|${state.tripStop}`;
+  if (key === tripDrawn) return;
+  const first = !tripDrawn.startsWith(`${t.id}|`);
+  tripDrawn = key;
+  lastMapSig = "";
+  drawMap([]);
+  routeLayer.clearLayers();
+  const line = stops.filter((s, i) => i === 0 || spotKey(s) !== spotKey(stops[i - 1])).map((s) => [s.lat, s.lon]);
+  L.polyline(line, { pane: "routeLine", color: "#D63E22", weight: 3, dashArray: "6 6", lineCap: "round" }).addTo(routeLayer);
+  for (const k of order) {
+    const s = stops.find((x) => spotKey(x) === k), on = spotKey(sel) === k;
+    const tag = on ? `<b>${esc(dateLabel(sel.t0))} · ${esc(sel.place || "")}</b>` : "";
+    L.marker([s.lat, s.lon], { pane: "activePins", zIndexOffset: on ? 1000 : 0, icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="trip-pin${on ? " on" : ""}">${tag}<i>${num(s)}</i></div>` }), title: `${num(s)}. ${s.place || ""}` })
+      .on("click", () => { state.tripStop = stops.indexOf(s); render(); }).addTo(routeLayer);
+  }
+  if (first) {
+    if (snap !== 1) { snap = 1; setY(snaps[1]); }
+    // fit the route into the map left above the list
+    const top = $(".filters").getBoundingClientRect().bottom; // explore's sheet starts at 0, so its top sits at the middle stop
+    map.fitBounds(L.latLngBounds(line.length ? line : [[sel.lat, sel.lon]]), { paddingTopLeft: [100, top + 70], paddingBottomRight: [100, innerHeight - snaps[1] + 30], maxZoom: 15 });
+  } else map.panTo([sel.lat, sel.lon]);
+}
+function closeTrip() {
+  state.trip = null; state.tripStop = 0; tripDrawn = ""; lastMapSig = "";
+  routeLayer.clearLayers();
+  render();
+  if (tripView) map.setView(...tripView); // back where you were before opening the route
+  tripView = null;
+}
 let mini = null;
 
 // ---------- detail ----------
@@ -666,7 +706,7 @@ function placesHtml(t, stops, mini) {
   const verified = ref
     ? `<span class="src">${esc(seenLine(t, ref))}${t.dist != null ? ` · ${fmtMi(t.dist)} mi away` : ""}${safeUrl(ref.sourceUrl) && !/\.ics/i.test(ref.sourceUrl) ? ` · <a href="${esc(ref.sourceUrl)}" target="_blank" rel="noopener">check it</a>` : ""}</span>`
     : `<span class="src">From their website${t.dist != null ? ` · ${fmtMi(t.dist)} mi away` : ""}</span>`;
-  const routeBtn = desktop.matches && routeSpots(t) > 1 ? `<button class="btn small" type="button" data-route aria-pressed="${state.route}">${state.route ? "Hide on map" : "Show on map"}</button>` : "";
+  const routeBtn = routeSpots(t) <= 1 ? "" : desktop.matches ? `<button class="btn small" type="button" data-route aria-pressed="${state.route}">${state.route ? "Hide on map" : "Show on map"}</button>` : `<button class="btn small" type="button" data-trip="${esc(t.id)}">See on map</button>`;
   const blocks = [];
   if (t.cur && !atUsual(t.cur)) blocks.push(`<div class="where-now">${placeLines(t.cur, `Currently parked at ${esc(t.cur.place)}`)}VERIFIED</div>${mini}`);
   if (usual.length) {
@@ -791,14 +831,17 @@ async function googleExtras(t, el) {
 function render() {
   if (!state.trucks) { $("#list").innerHTML = skeleton(); return; }
   const all = state.trucks.map(decorate);
-  if (state.view === "explore") renderExplore(all);
+  const tripT = state.trip && !desktop.matches && state.view === "explore" && all.find((t) => t.id === state.trip);
+  document.body.classList.toggle("trip", Boolean(tripT));
+  if (tripT) renderTrip(tripT);
+  else if (state.view === "explore") renderExplore(all);
   if (state.view === "today") renderToday(all);
   if (state.view === "saved") renderSaved(all);
   if (state.view === "profile") drawMap(all.filter((t) => t.today));
   const selT = state.sel && all.find((t) => t.id === state.sel);
   if (selT && !pins.some((p) => p.sel)) drawMap([selT]);
   renderDetail(selT);
-  const routePts = selT && state.route && desktop.matches && routeSpots(selT) > 1 ? drawRoute(routeLayer, selT) : (routeLayer.clearLayers(), []);
+  const routePts = selT && state.route && desktop.matches && routeSpots(selT) > 1 ? drawRoute(routeLayer, selT) : tripT ? [] : (routeLayer.clearLayers(), []);
   if (selT && desktop.matches && selT.id !== lastRouted) {
     map.invalidateSize();
     if (routePts.length > 1) map.fitBounds(L.latLngBounds(routePts).pad(0.2), { maxZoom: 15 });
@@ -933,6 +976,11 @@ document.addEventListener("click", (e) => {
   const sb = e.target.closest("[data-sub]");
   if (sb) { state.sub = state.sub === sb.dataset.sub ? "" : sb.dataset.sub; state.until = 0; renderFilters(); render(); return; }
   if (e.target.closest("[data-route]")) { state.route = !state.route; lastRouted = null; render(); return; }
+  const tr = e.target.closest("[data-trip]");
+  if (tr) { tripView = tripView || [map.getCenter(), map.getZoom()]; closeSpot(); state.trip = tr.dataset.trip; state.tripStop = 0; tripDrawn = ""; if (state.sel) closeTruck(); render(); return; }
+  if (e.target.closest("[data-trip-back]")) return closeTrip();
+  const ts = e.target.closest("[data-trip-stop]");
+  if (ts) { state.tripStop = +ts.dataset.tripStop; render(); return; }
   if (e.target.closest("[data-clear]")) { state.q = ""; $("#q").value = ""; $("#sq").value = ""; render(); return; }
   if (e.target.closest("[data-close]")) return closeTruck();
   const o = e.target.closest("[data-open]");

@@ -613,3 +613,22 @@ input { caret-color: var(--tomato); }
 /* tap area: map pins answer within 44px */
 .pin-ico { position: relative; }
 .pin-ico::after { content: ""; position: absolute; inset: -7px; }
+/* phone itinerary: one truck's week as the list, numbered like its pins */
+.sc-card:has(.sc-trip) { flex-wrap: wrap; }
+.sc-trip { flex-basis: 100%; display: flex; justify-content: space-between; align-items: center; min-height: 44px; margin: 2px -8px -8px; padding: 0 14px; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; background: none; color: var(--tomato-ink); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.sc-trip span { font-size: 20px; line-height: 1; }
+body.trip #view-explore .sheet-head { display: none; }
+.trip-head { display: flex; align-items: center; gap: 10px; padding: 0 0 8px; }
+.trip-head h2 { font-size: 17px; font-weight: 700; margin: 0; }
+.trip-back { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--field); display: grid; place-items: center; flex-shrink: 0; cursor: pointer; }
+.trip-back svg { transform: rotate(90deg); }
+.trip-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px; margin: 0 -8px; border: 0; border-bottom: 1px solid var(--line); border-radius: 14px; background: none; font: inherit; text-align: left; cursor: pointer; box-sizing: content-box; }
+.trip-row.on { background: var(--field); border-bottom-color: transparent; }
+.trip-n, .trip-pin i { width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid var(--tomato); background: var(--paper); color: var(--tomato-ink); display: grid; place-items: center; font-size: 13px; font-weight: 700; font-style: normal; flex-shrink: 0; box-sizing: border-box; }
+.trip-row.on .trip-n, .trip-pin.on i { background: var(--tomato); color: #fff; }
+.trip-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.trip-main b { font-size: 15px; }
+.trip-main span, .trip-t { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trip-pin { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; }
+.trip-pin i { box-shadow: var(--sh-1); }
+.trip-pin b { position: absolute; bottom: calc(100% + 6px); background: var(--ink); color: #fff; border-radius: 10px; padding: 4px 9px; font-size: 13px; white-space: nowrap; }
